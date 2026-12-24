@@ -4,15 +4,17 @@ from typing import Dict, Optional
 from pydantic import BaseModel, Field, field_validator
 
 # Single source of truth for accepted liquid types and their hydration factors.
-# Imported by create/update code paths so validation and math cannot drift.
+# Regular tea, coffee, and sports drink match water (Killer et al. 2014, PLoS
+# ONE; Maughan et al. 2016, AJCN). Juice (0.9), smoothie (0.85), and other
+# (0.9) are approximations of each drink's water content.
 HYDRATION_FACTORS: Dict[str, float] = {
     "water": 1.0,
-    "tea": 0.85,
-    "coffee": 0.8,
-    "juice": 0.7,
-    "smoothie": 0.9,
-    "sports_drink": 0.9,
-    "other": 0.75,
+    "tea": 1.0,
+    "coffee": 1.0,
+    "juice": 0.9,
+    "smoothie": 0.85,
+    "sports_drink": 1.0,
+    "other": 0.9,
 }
 
 

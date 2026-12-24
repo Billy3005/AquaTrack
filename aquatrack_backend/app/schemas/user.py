@@ -50,19 +50,21 @@ class UserUpdate(BaseModel):
     height: Optional[int] = Field(None, ge=130, le=210, description="Height in cm")
     weight: Optional[float] = Field(None, ge=30, le=150, description="Weight in kg")
 
-    # Lifestyle fields
+    # Lifestyle fields (accept both onboarding and legacy /water-profile aliases)
     activity_level: Optional[str] = Field(
-        None, pattern="^(sedentary|light|moderate|active|athlete)$"
+        None, pattern="^(sedentary|light|moderate|active|athlete|very_active)$"
     )
-    job_type: Optional[str] = Field(None, pattern="^(office|mixed|field|manual|sport)$")
+    job_type: Optional[str] = Field(
+        None, pattern="^(office|mixed|field|outdoor|manual|sport)$"
+    )
 
     # Health conditions (JSON array)
     health_conditions: Optional[list] = Field(
         None, description="List of health conditions"
     )
 
-    # Diet fields
-    veggie_intake: Optional[str] = Field(None, pattern="^(low|mid|high)$")
+    # Diet fields (stored for history/compatibility; no longer affect water goal)
+    veggie_intake: Optional[str] = Field(None, pattern="^(low|mid|medium|high)$")
     coffee_cups_per_day: Optional[int] = Field(None, ge=0, le=10)
     alcohol_units_per_day: Optional[int] = Field(None, ge=0, le=10)
 

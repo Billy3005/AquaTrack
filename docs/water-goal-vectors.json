@@ -1,0 +1,356 @@
+{
+  "description": "Shared verification vectors for the evidence-based daily drink goal formula (ADR-0012). Expected values are derived independently from the specification.",
+  "vectors": [
+    {
+      "name": "60 kg male moderate office",
+      "input": {
+        "gender": "male",
+        "age": 28,
+        "weight_kg": 60.0,
+        "activity_level": "moderate",
+        "job_type": "office",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 2300,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "50 kg female sedentary office",
+      "input": {
+        "gender": "female",
+        "age": 25,
+        "weight_kg": 50.0,
+        "activity_level": "sedentary",
+        "job_type": "office",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 1900,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "100 kg male athlete sport",
+      "input": {
+        "gender": "male",
+        "age": 28,
+        "weight_kg": 100.0,
+        "activity_level": "athlete",
+        "job_type": "sport",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 3200,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "150 kg male athlete manual",
+      "input": {
+        "gender": "male",
+        "age": 30,
+        "weight_kg": 150.0,
+        "activity_level": "athlete",
+        "job_type": "manual",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 3650,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "150 kg female athlete manual lactating hits 4000 clamp",
+      "input": {
+        "gender": "female",
+        "age": 30,
+        "weight_kg": 150.0,
+        "activity_level": "athlete",
+        "job_type": "manual",
+        "health_conditions": ["lactating"]
+      },
+      "expected_ml": 4000,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "pregnant female moderate office",
+      "input": {
+        "gender": "female",
+        "age": 28,
+        "weight_kg": 60.0,
+        "activity_level": "moderate",
+        "job_type": "office",
+        "health_conditions": ["pregnant"]
+      },
+      "expected_ml": 2200,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "lactating female moderate office",
+      "input": {
+        "gender": "female",
+        "age": 28,
+        "weight_kg": 60.0,
+        "activity_level": "moderate",
+        "job_type": "office",
+        "health_conditions": ["lactating"]
+      },
+      "expected_ml": 2600,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "pregnant and lactating adds only 700",
+      "input": {
+        "gender": "female",
+        "age": 28,
+        "weight_kg": 60.0,
+        "activity_level": "moderate",
+        "job_type": "office",
+        "health_conditions": ["pregnant", "lactating"]
+      },
+      "expected_ml": 2600,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "kidney disease returns plain adult male base",
+      "input": {
+        "gender": "male",
+        "age": 40,
+        "weight_kg": 85.0,
+        "activity_level": "active",
+        "job_type": "manual",
+        "health_conditions": ["kidney"]
+      },
+      "expected_ml": 2000,
+      "needs_medical_advice": true
+    },
+    {
+      "name": "heart disease with athlete returns plain adult female base",
+      "input": {
+        "gender": "female",
+        "age": 35,
+        "weight_kg": 75.0,
+        "activity_level": "athlete",
+        "job_type": "sport",
+        "health_conditions": ["heart"]
+      },
+      "expected_ml": 1600,
+      "needs_medical_advice": true
+    },
+    {
+      "name": "kidney with lactating still returns plain base and medical advice",
+      "input": {
+        "gender": "female",
+        "age": 32,
+        "weight_kg": 70.0,
+        "activity_level": "active",
+        "job_type": "field",
+        "health_conditions": ["kidney", "lactating"]
+      },
+      "expected_ml": 1600,
+      "needs_medical_advice": true
+    },
+    {
+      "name": "age 8 child has no 1500 floor and no adjustments",
+      "input": {
+        "gender": "male",
+        "age": 8,
+        "weight_kg": 30.0,
+        "activity_level": "active",
+        "job_type": "office",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 1200,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "age 10 female child",
+      "input": {
+        "gender": "female",
+        "age": 10,
+        "weight_kg": 35.0,
+        "activity_level": "moderate",
+        "job_type": "office",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 1500,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "age 10 male child ignores athlete and sport",
+      "input": {
+        "gender": "male",
+        "age": 10,
+        "weight_kg": 38.0,
+        "activity_level": "athlete",
+        "job_type": "sport",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 1600,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "age 13 male child",
+      "input": {
+        "gender": "male",
+        "age": 13,
+        "weight_kg": 55.0,
+        "activity_level": "active",
+        "job_type": "field",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 1600,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "age 13 female child ignores pregnancy",
+      "input": {
+        "gender": "female",
+        "age": 13,
+        "weight_kg": 50.0,
+        "activity_level": "moderate",
+        "job_type": "office",
+        "health_conditions": ["pregnant"]
+      },
+      "expected_ml": 1500,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "age 14 male uses adult formula",
+      "input": {
+        "gender": "male",
+        "age": 14,
+        "weight_kg": 55.0,
+        "activity_level": "moderate",
+        "job_type": "office",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 2300,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "age 75 female light office floored at EFSA base plus climate",
+      "input": {
+        "gender": "female",
+        "age": 75,
+        "weight_kg": 65.0,
+        "activity_level": "light",
+        "job_type": "office",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 1900,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "alias very_active equals athlete",
+      "input": {
+        "gender": "male",
+        "age": 30,
+        "weight_kg": 80.0,
+        "activity_level": "very_active",
+        "job_type": "office",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 2750,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "alias outdoor equals field",
+      "input": {
+        "gender": "male",
+        "age": 30,
+        "weight_kg": 70.0,
+        "activity_level": "moderate",
+        "job_type": "outdoor",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 2350,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "alias neurological equals kidney",
+      "input": {
+        "gender": "female",
+        "age": 45,
+        "weight_kg": 70.0,
+        "activity_level": "active",
+        "job_type": "field",
+        "health_conditions": ["neurological"]
+      },
+      "expected_ml": 1600,
+      "needs_medical_advice": true
+    },
+    {
+      "name": "diabetes hypertension gout have no effect",
+      "input": {
+        "gender": "male",
+        "age": 35,
+        "weight_kg": 70.0,
+        "activity_level": "moderate",
+        "job_type": "office",
+        "health_conditions": ["diabetes", "hypertension", "gout"]
+      },
+      "expected_ml": 2300,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "unknown gender activity job and health never crash",
+      "input": {
+        "gender": "unknown_gender",
+        "age": 28,
+        "weight_kg": 70.0,
+        "activity_level": "super_hero",
+        "job_type": "astronaut",
+        "health_conditions": ["mystery_condition"]
+      },
+      "expected_ml": 2000,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "other gender active mixed",
+      "input": {
+        "gender": "other",
+        "age": 26,
+        "weight_kg": 75.0,
+        "activity_level": "active",
+        "job_type": "mixed",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 2250,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "exact half of 50 rounds up (3625 -> 3650)",
+      "input": {
+        "gender": "male",
+        "age": 30,
+        "weight_kg": 146.0,
+        "activity_level": "athlete",
+        "job_type": "sport",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 3650,
+      "needs_medical_advice": false
+    },
+    {
+      "name": "child age 7 with kidney disease keeps child base and flags advice",
+      "input": {
+        "gender": "male",
+        "age": 7,
+        "weight_kg": 25.0,
+        "activity_level": "moderate",
+        "job_type": "office",
+        "health_conditions": ["kidney"]
+      },
+      "expected_ml": 1200,
+      "needs_medical_advice": true
+    },
+    {
+      "name": "60 kg male active office has net positive body adjustment",
+      "input": {
+        "gender": "male",
+        "age": 28,
+        "weight_kg": 60.0,
+        "activity_level": "active",
+        "job_type": "office",
+        "health_conditions": ["none"]
+      },
+      "expected_ml": 2350,
+      "needs_medical_advice": false
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/hydration/water_goal.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/repositories/user_repository.dart';
 import '../../core/utils/logger.dart';
@@ -207,47 +208,18 @@ class _BodyInfoScreenState extends ConsumerState<BodyInfoScreen> {
     });
   }
 
-  int calculateGoal() {
-    // Base calculation: 35ml × weight
-    double goal = (data['weight'] as double) * 35;
-
-    // Activity multiplier
-    final activityMuls = {
-      'sedentary': 1.0,
-      'light': 1.15,
-      'moderate': 1.3,
-      'active': 1.45,
-      'athlete': 1.6,
-    };
-    goal *= activityMuls[data['activity']] ?? 1.3;
-
-    // Work multiplier
-    final workMuls = {
-      'office': 1.0,
-      'mixed': 1.05,
-      'field': 1.2,
-      'manual': 1.25,
-      'sport': 1.35,
-    };
-    goal *= workMuls[data['work']] ?? 1.0;
-
-    // Vegetable adjustment
-    final vegMuls = {'low': 1.05, 'mid': 1.0, 'high': 0.95};
-    goal *= vegMuls[data['veg']] ?? 1.0;
-
-    // Coffee and alcohol additions
-    goal += (data['coffee'] as int) * 120; // 120ml per coffee cup
-    goal += (data['alcohol'] as int) * 200; // 200ml per alcohol unit
-
-    // Health adjustments
-    final health = data['health'] as List<String>;
-    if (health.contains('pregnant')) goal += 300;
-    if (health.contains('lactating')) goal += 700;
-    if (health.contains('kidney')) goal = goal.clamp(0, 1800);
-
-    // Round to nearest 50
-    return ((goal / 50).round() * 50).toInt();
+  WaterGoalResult _computeGoalResult() {
+    return calculateWaterGoal(
+      gender: data['gender'] as String?,
+      age: data['age'] as int,
+      weightKg: (data['weight'] as num).toDouble(),
+      activityLevel: data['activity'] as String?,
+      jobType: data['work'] as String?,
+      healthConditions: List<String>.from(data['health'] as List),
+    );
   }
+
+  int calculateGoal() => _computeGoalResult().totalMl;
 
   @override
   Widget build(BuildContext context) {
@@ -743,7 +715,7 @@ class _BodyInfoScreenState extends ConsumerState<BodyInfoScreen> {
         children: [
           _buildFieldLabel('Tình trạng sức khỏe đặc biệt'),
           Text(
-            'Có thể chọn nhiều. Wafubi sẽ điều chỉnh lượng nước & lời nhắc cho phù hợp.',
+            'Có thể chọn nhiều. Mục tiêu sẽ điều chỉnh khi mang thai hoặc cho con bú và nhắc lưu ý y tế khi cần.',
             style: TextStyle(
               fontSize: 11.5,
               color: AppColors.textMuted,
@@ -839,7 +811,7 @@ class _BodyInfoScreenState extends ConsumerState<BodyInfoScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Thông tin này không thay thế lời khuyên y tế. Với bệnh thận hoặc tim mạch, hãy hỏi bác sĩ về lượng nước phù hợp.',
+                    'Con số trong app chỉ là mức tham khảo chung, không phải giới hạn điều trị. Với bệnh thận hoặc tim mạch, hãy uống theo lượng nước bác sĩ chỉ định.',
                     style: const TextStyle(
                       fontSize: 11.5,
                       color: Color(0xFFFDE68A),
@@ -863,7 +835,7 @@ class _BodyInfoScreenState extends ConsumerState<BodyInfoScreen> {
         children: [
           _buildFieldLabel('Lượng rau củ quả mỗi ngày'),
           Text(
-            'Rau củ quả chứa nhiều nước — ăn nhiều sẽ giảm bớt nhu cầu uống.',
+            'Lưu để theo dõi thói quen ăn uống (không thay đổi mục tiêu nước hằng ngày).',
             style: TextStyle(
               fontSize: 11.5,
               color: AppColors.textMuted,
@@ -949,7 +921,7 @@ class _BodyInfoScreenState extends ConsumerState<BodyInfoScreen> {
             icon: '☕',
             unit: 'cốc',
             max: 6,
-            hint: 'Lợi tiểu — Wafubi sẽ bù thêm 120ml/cốc',
+            hint: 'Cà phê uống điều độ không gây mất nước — không cộng thêm vào mục tiêu',
             tint: const Color(0xFFB45309),
           ),
           const SizedBox(height: 12),
@@ -960,7 +932,7 @@ class _BodyInfoScreenState extends ConsumerState<BodyInfoScreen> {
             icon: '🍺',
             unit: 'đơn vị',
             max: 6,
-            hint: '1 đơn vị = 1 lon bia / 1 ly rượu vang',
+            hint: '1 đơn vị = 1 lon bia / 1 ly rượu vang (chỉ lưu thói quen)',
             tint: const Color(0xFF92400E),
           ),
         ],
@@ -970,7 +942,8 @@ class _BodyInfoScreenState extends ConsumerState<BodyInfoScreen> {
 
   // Step 5: Review
   Widget _buildReviewStep() {
-    final goal = calculateGoal();
+    final goalResult = _computeGoalResult();
+    final goal = goalResult.totalMl;
     final liter = (goal / 1000).toStringAsFixed(2);
     final cups = (goal / 250).round();
 
@@ -1038,6 +1011,38 @@ class _BodyInfoScreenState extends ConsumerState<BodyInfoScreen> {
               ],
             ),
           ),
+          if (goalResult.needsMedicalAdvice) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: const Color(0x0FFBBF24),
+                border: Border.all(color: const Color(0x2EFBBF24), width: 1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline,
+                    color: Color(0xFFFBBF24),
+                    size: 18,
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Mức tham khảo chung cho người khỏe mạnh — không phải giới hạn điều trị. Với bệnh thận hoặc tim mạch, hãy dùng lượng nước bác sĩ của bạn chỉ định.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFFFDE68A),
+                        height: 1.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
 
           Text(
@@ -1115,7 +1120,7 @@ class _BodyInfoScreenState extends ConsumerState<BodyInfoScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Wafubi sẽ tự điều chỉnh mục tiêu này theo thời tiết, vận động và lịch ngủ. Bạn luôn có thể chỉnh lại trong Hồ sơ.',
+                    'Mục tiêu này là lượng đồ uống tham khảo mỗi ngày (chưa tính nước từ thức ăn). Hãy lắng nghe cơn khát và chỉnh lại trong Hồ sơ bất cứ lúc nào.',
                     style: const TextStyle(
                       fontSize: 11.5,
                       color: Color(0xFFBAE6FD),

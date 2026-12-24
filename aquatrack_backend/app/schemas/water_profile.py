@@ -144,21 +144,24 @@ class WaterProfileEnums(BaseModel):
         "light": "Nhẹ nhàng",
         "moderate": "Vừa phải",
         "active": "Năng động",
+        "athlete": "Rất năng động",
         "very_active": "Rất năng động",
     }
 
     job_types: Dict[str, str] = {
         "office": "Văn phòng",
         "mixed": "Hỗn hợp",
+        "field": "Ngoài trời",
         "outdoor": "Ngoài trời",
         "manual": "Tay chân",
+        "sport": "Thể thao chuyên nghiệp",
     }
 
     health_conditions: Dict[str, str] = {
         "none": "Không có",
         "diabetes": "Tiểu đường",
         "hypertension": "Cao huyết áp",
-        "neurological": "Bệnh thần kinh",
+        "kidney": "Bệnh thận",
         "heart": "Tim mạch",
         "pregnant": "Đang mang thai",
         "lactating": "Đang cho con bú",
@@ -167,6 +170,7 @@ class WaterProfileEnums(BaseModel):
 
     veggie_intakes: Dict[str, str] = {
         "low": "Ít (< 1 phần/ngày)",
+        "mid": "Vừa (1-2 phần/ngày)",
         "medium": "Vừa (1-2 phần/ngày)",
         "high": "Nhiều (3+ phần/ngày)",
     }

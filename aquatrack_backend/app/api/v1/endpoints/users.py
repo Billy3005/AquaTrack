@@ -90,7 +90,7 @@ async def update_user_profile(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Username already taken"
             )
 
-    # Check if this is an onboarding update (contains body info)
+    # Check if this is an onboarding / body-info update
     onboarding_fields = [
         "gender",
         "age",
@@ -98,6 +98,7 @@ async def update_user_profile(
         "weight",
         "activity_level",
         "job_type",
+        "health_conditions",
     ]
     is_onboarding_update = any(
         getattr(user_update, field, None) is not None for field in onboarding_fields

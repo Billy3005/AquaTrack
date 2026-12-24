@@ -1,202 +1,141 @@
-# Wafubi — Công thức tính lượng nước uống mỗi ngày
+# Wafubi — Evidence-Based Daily Drink Goal Formula
 
-## Luồng thu thập dữ liệu (5 bước)
+The daily goal in Wafubi is a target for **drinks only** (water, tea, coffee, juice, smoothie, sports drink, etc.), excluding water obtained from food (~20% of total water intake under EFSA assumptions).
 
-```
-B1 · Body      → giới tính, tuổi, chiều cao, cân nặng
-B2 · Lifestyle → mức vận động, tính chất công việc
-B3 · Health    → tình trạng sức khỏe đặc biệt
-B4 · Diet      → rau củ quả, cà phê, rượu bia
-B5 · Review    → hiển thị kết quả & tóm tắt
-```
+One pure function implements this specification in both codebases:
+- Backend: `aquatrack_backend/app/services/water_goal.py` (used by both `OnboardingService` and `WaterFormulaService`)
+- Flutter: `aquatrack_app/lib/core/hydration/water_goal.dart` (used by the onboarding preview and info sheet)
+- Shared proof vectors: `docs/water-goal-vectors.json`
 
 ---
 
-## Công thức tổng quát
+## 1. Healthy Adults and Teenagers (Age ≥ 14)
 
-```
-total_ml = base + activity_add + job_add + health_add + veggie_add + coffee_add + alcohol_add
+```text
+base     = 2000 (male) | 1600 (female, other, or unknown)      # EFSA fluid AI
+weight   = (weight_kg - (70 male | 60 otherwise)) * 9.75       # 14.34 * 0.68
+activity = (pal - 1.6) * 730                                   # 1076 * 0.68, rounded
+climate  = 300                                                 # hot, humid Vietnam
+personal = max(base, base + weight + activity) + climate
 
-total_ml = round(total_ml / 50) × 50     // làm tròn đến 50ml gần nhất
-total_ml = max(total_ml, 1500)           // tối thiểu 1.500ml
-```
+if lactating:  + 700   (if both pregnant and lactating are selected, add only 700)
+elif pregnant: + 300
 
-> Không có thành phần khí hậu trong luồng thu thập — Wafubi tự động điều chỉnh theo thời tiết & lịch ngày (ghi chú màn hình B5).
-
----
-
-## B1 · Body — Thông tin cơ thể
-
-### Các trường thu thập
-
-| Trường | Kiểu | Giới hạn | Ghi chú |
-|---|---|---|---|
-| `gender` | enum | — | Nam / Nữ / Khác |
-| `age` | integer | — | đơn vị: tuổi |
-| `height` | integer | 130–210 cm | slider |
-| `weight` | float | 30–150 kg | slider, bước 0.1 |
-
-### Công thức nền tảng
-
-```
-base = weight_kg × 35
+goal = round_nearest_50_half_up(personal + life_stage)
+goal = clamp(goal, 1500, 4000)
 ```
 
-### Hệ số theo giới tính
+### Physical Activity Level (`pal`)
 
-```
-if gender == "male":   base = base × 1.0
-if gender == "female": base = base × 0.95
-if gender == "other":  base = base × 1.0
-```
+`pal = min(2.4, activity_pal + job_increment)`
 
----
-
-## B2 · Lifestyle — Nhịp sống
-
-### Mức độ vận động thường ngày
-
-| Giá trị | Nhãn hiển thị | Mô tả | activity_ml_per_kg |
-|---|---|---|---|
-| `sedentary` | Ít vận động | Ngồi nhiều, hiếm khi tập | 0 |
-| `light` | Nhẹ nhàng | Đi bộ và lâu lâu | 12 |
-| `moderate` | Vừa phải | Tập 3–4 buổi/tuần | 14 |
-| `active` | Năng động | Tập gần như mỗi ngày | 16 |
-| `very_active` | Rất năng động | VĐV / lao động nặng | 19 |
-
-```
-activity_add = weight_kg × activity_ml_per_kg
-```
-
-**Nguồn:** Institute of Medicine (IOM)
-
-### Tính chất công việc
-
-| Giá trị | Nhãn hiển thị | Mô tả | job_add (ml) |
-|---|---|---|---|
-| `office` | Văn phòng | Máy tính, ngồi nhiều | 0 |
-| `mixed` | Hỗn hợp | Vừa ngồi vừa di chuyển | +150 |
-| `outdoor` | Ngoài trời | Phơi nắng, đi lại nhiều | +400 |
-| `manual` | Tay chân | Xây dựng, vận chuyển | +500 |
-
----
-
-## B3 · Health — Sức khỏe
-
-### Tình trạng sức khỏe đặc biệt
-Cho phép chọn nhiều mục. Mặc định: `none`.
-
-| Giá trị | Nhãn hiển thị | health_add (ml) | Ghi chú |
-|---|---|---|---|
-| `none` | Không có | 0 | — |
-| `diabetes` | Tiểu đường | +200 | — |
-| `hypertension` | Cao huyết áp | +150 | — |
-| `neurological` | Bệnh thần | 0 | hiển thị cảnh báo |
-| `heart` | Tim mạch | 0 | hiển thị cảnh báo + điều chỉnh cà phê |
-| `pregnant` | Đang mang thai | +500 | — |
-| `lactating` | Đang cho con bú | +700 | — |
-| `gout` | Gout | +300 | — |
-
-```
-health_add = sum của tất cả health_add các mục được chọn
-```
-
-### Cảnh báo bắt buộc hiển thị (B3)
-
-```
-if "neurological" OR "heart" in selected_conditions:
-    show_warning("Thông tin này không thay thế lời khuyên y tế. 
-                  Với bệnh thần hoặc tim mạch, hãy hỏi bác sĩ 
-                  về lượng nước phù hợp.")
-```
-
----
-
-## B4 · Diet — Thói quen ăn uống
-
-### Lượng rau củ quả mỗi ngày
-
-| Giá trị | Nhãn hiển thị | Định nghĩa | veggie_add (ml) |
-|---|---|---|---|
-| `low` | Ít | < 1 phần/ngày | −100 |
-| `medium` | Vừa | 1–2 phần/ngày | −250 |
-| `high` | Nhiều | 3+ phần/ngày | −400 |
-
-**Nguồn:** IOM — 20–30% nước hàng ngày đến từ thực phẩm
-
-### Cà phê / ngày
-
-```
-coffee_add:
-  if "heart" NOT in selected_conditions:
-      coffee_add = coffee_cups × 120       // lợi tiểu nhẹ, bù 120ml/cốc
-  else:
-      coffee_add = coffee_cups × 120
-      show_note("Lợi tiểu — Wafubi sẽ thêm 120ml/cốc")
-      // Tim mạch: giữ nguyên công thức nhưng nhắc người dùng hỏi bác sĩ
-```
-
-> Hiển thị note dưới spinner: *"Lợi tiểu — Wafubi sẽ thêm 120ml/cốc"*
-
-### Rượu bia / ngày
-
-```
-alcohol_add = alcohol_units × 200
-```
-
-> 1 đơn vị = 1 lon bia / 1 ly rượu vang  
-> Hiển thị note dưới spinner: *"1 đơn vị = 1 lon bia / 1 ly rượu vang"*
-
----
-
-## B5 · Review — Mục tiêu của bạn
-
-### Hiển thị kết quả
-
-```
-daily_goal_ml  = total_ml
-daily_goal_L   = round(total_ml / 1000, 2)       // ví dụ: 2.865 → "2,865 lít"
-daily_goal_cups = round(total_ml / 250)           // ví dụ: "khoảng 11 cốc 250ml"
-```
-
-### Tóm tắt thông tin người dùng (góc phải màn hình B5)
-
-| Dòng | Nội dung |
-|---|---|
-| Giới tính · Tuổi | ví dụ: "Nam - 28 tuổi" |
-| Chiều cao · Cân nặng | ví dụ: "168 cm - 60 kg" |
-| Vận động | ví dụ: "Vừa phải" |
-| Công việc | ví dụ: "Văn phòng" |
-
-### Ghi chú cuối màn hình B5
-
-> *"Wafubi sẽ tự điều chỉnh mục tiêu theo thời tiết, vận động và lịch ngày. Bạn có thể chỉnh lại trong Hồ sơ."*
-
----
-
-## Ví dụ tính (đúng với màn hình demo)
-
-**Đầu vào:** Nam · 28 tuổi · 168cm · 60kg · Vừa phải · Văn phòng · Không có bệnh · Rau vừa (1-2 phần) · 1 cốc cà phê · 0 rượu bia
-
-| Thành phần | Tính | Kết quả |
+| Activity ID (and alias) | Vietnamese label | `activity_pal` |
 |---|---|---|
-| Nền tảng | 60 × 35 × 1.0 | +2.100ml |
-| Vận động (vừa phải) | 60 × 14 | +840ml |
-| Công việc (văn phòng) | — | 0 |
-| Sức khỏe (không có) | — | 0 |
-| Rau củ (vừa) | — | −250ml |
-| Cà phê (1 cốc) | 1 × 120 | +120ml |
-| Rượu bia (0) | — | 0 |
-| **Tổng (làm tròn 50ml)** | | **≈ 2.850ml** |
+| `sedentary` | Ít vận động | 1.4 |
+| `light` | Nhẹ nhàng | 1.5 |
+| `moderate` (default / unknown) | Vừa phải | 1.6 |
+| `active` | Năng động | 1.8 |
+| `athlete` (`very_active`) | Rất năng động / VĐV | 2.1 |
 
-→ Khớp với màn hình B5: **2.850ml**
+| Job ID (and alias) | Vietnamese label | `job_increment` |
+|---|---|---|
+| `office` (default / unknown) | Văn phòng | +0.00 |
+| `mixed` | Hỗn hợp | +0.05 |
+| `field` (`outdoor`) | Ngoài trời | +0.10 |
+| `manual` | Tay chân | +0.30 |
+| `sport` | Thể thao chuyên nghiệp | +0.30 |
 
 ---
 
-## Quy đổi đơn vị
+## 2. Children (Age < 14)
 
-```
-lít       = total_ml / 1000                     → 2 chữ số thập phân
-cốc 250ml = round(total_ml / 250)
-fl oz     = round(total_ml / 29.574)
-```
+| Age | Male | Female / Other / Unknown |
+|---|---|---|
+| 9–13 | 1,600 ml | 1,500 ml |
+| ≤ 8 (EFSA 4–8, applied to younger ages if entered) | 1,200 ml | 1,200 ml |
+
+Children receive the plain EFSA fluid base only: **no** weight, activity, climate, or pregnancy/lactation adjustment, and **no** 1,500 ml adult floor.
+
+---
+
+## 3. Kidney Disease or Heart Disease (Any Age)
+
+When `kidney` (or legacy alias `neurological`) or `heart` is selected:
+- **No** personal adjustments (no weight, activity, climate, or pregnancy/lactation).
+- The goal equals the plain EFSA base for that age and sex (2,000 / 1,600 / 1,500 / 1,200 ml).
+- The result sets `needs_medical_advice = true`.
+- The app must state clearly that this number is only a general reference for healthy people — **not** a treatment limit — and that the user must follow the fluid amount prescribed by their doctor.
+
+---
+
+## 4. Fields That Do Not Affect the Goal
+
+These inputs are still accepted and stored for backwards compatibility with older app versions and habit tracking, but they **do not** modify the daily drink goal:
+- `coffee_cups_per_day` (regular coffee drinkers are not dehydrated by moderate coffee intake)
+- `alcohol_units_per_day`
+- `veggie_intake` (`low`, `mid` / `medium`, `high`)
+- `diabetes`, `hypertension`, `gout`
+
+### Supported ID Aliases
+
+| Legacy / Alternate ID | Canonical ID |
+|---|---|
+| `very_active` | `athlete` |
+| `outdoor` | `field` |
+| `medium` | `mid` |
+| `neurological` | `kidney` |
+
+Unknown activity falls back to `moderate`; unknown job falls back to `office`; unknown gender uses the non-male base (`1600` / `1500` ml). Unknown values never crash.
+
+---
+
+## 5. Drink Hydration Factors
+
+One identical table is used on both backend (`HYDRATION_FACTORS`) and Flutter (`AppConstants.hydrationCoeff` / `DrinkType`). Changes apply only to new or edited logs; historical logs are never rewritten.
+
+| `liquid_type` | Factor | Basis |
+|---|---|---|
+| `water` | `1.00` | Reference |
+| `tea` | `1.00` | Same urine output as water (Maughan et al. 2016) |
+| `coffee` | `1.00` | No dehydration in regular drinkers (Killer et al. 2014; Maughan et al. 2016) |
+| `sports_drink` | `1.00` | Same urine output as water (Maughan et al. 2016) |
+| `juice` | `0.90` | **Approximation** of water content |
+| `smoothie` | `0.85` | **Approximation** of water content |
+| `other` | `0.90` | **Approximation** of water content |
+
+---
+
+## 6. Worked Examples
+
+- **Nam · 28 tuổi · 60 kg · Vừa phải · Văn phòng**:
+  `base = 2000`, `weight = (60 - 70) * 9.75 = -97.5`, `activity = 0` → `max(2000, 1902.5) + 300 = 2300 ml`.
+- **Nam · 28 tuổi · 75 kg · Năng động · Hỗn hợp**:
+  `base = 2000`, `weight = +48.75`, `pal = 1.8 + 0.05 = 1.85 → activity = +182.5`, `climate = +300` → `2531.25 → 2550 ml`.
+- **Nam · 28 tuổi · 100 kg · VĐV · Thể thao**:
+  `base = 2000`, `weight = +292.5`, `pal = min(2.4, 2.1 + 0.3) = 2.4 → activity = +584`, `climate = +300` → `3176.5 → 3200 ml`.
+- **Nữ · 28 tuổi · 60 kg · Vừa phải · Văn phòng · Mang thai + Cho con bú**:
+  `base = 1600`, `climate = +300`, `lactating (overrides pregnant) = +700` → `2600 ml`.
+- **Nam · 40 tuổi · 85 kg · Năng động · Tay chân · Bệnh thận**:
+  `base = 2000 ml`, `needs_medical_advice = true`.
+
+---
+
+## 7. Sources
+
+- **EFSA Fluid Adequate Intakes** (men 2.0 L, women 1.6 L, boys/girls 9–13 1.6/1.5 L, ages 4–8 1.2 L, ≥14 as adults, pregnancy +0.3 L, lactation +0.6–0.7 L; valid for moderate temperature and PAL 1.6), Table 1 of Gandy 2015: https://pmc.ncbi.nlm.nih.gov/articles/PMC4473081/
+- **Weight and activity slopes & heat demand**: Yamada et al. 2022, *Science*, Eq. 1 (*n* = 5,604; explains 47.1% of water-turnover variance): https://doi.org/10.1126/science.abm8668
+- **Drink-share scaling factor (`0.68`)**: `0.85` (share of total water turnover coming from food + drink, Yamada et al. 2022) × `0.80` (share of food + drink taken as drinks, EFSA column in Gandy 2015).
+- **Coffee hydration**: Killer et al. 2014, *PLoS ONE* — coffee does not dehydrate regular drinkers: https://doi.org/10.1371/journal.pone.0084154
+- **Beverage hydration equivalence**: Maughan et al. 2016, *AJCN* — tea, coffee, cola, orange juice, lager, and sports drink produced the same urine output as water: https://doi.org/10.3945/ajcn.115.114769
+
+## 8. Product Judgement (Not Directly From Literature)
+
+The following choices are our own product engineering judgements rather than direct values from the papers above:
+- Reference adult weights (`70 kg` male, `60 kg` female/other) used to center the Yamada weight slope around the EFSA fluid AI.
+- Mapping of onboarding activity answers to PAL values (`1.4`, `1.5`, `1.6`, `1.8`, `2.1`) and the `2.4` combined PAL cap.
+- Occupational PAL increments (`0.0`, `0.05`, `0.1`, `0.3`, `0.3`).
+- Flat `+300 ml` climate allowance for hot, humid Vietnam (adults/teens ≥ 14).
+- Flooring `base + weight + activity` at the EFSA fluid AI (`base`) so lighter/sedentary adults do not drop below the EFSA reference before adding climate.
+- Adult safety clamp `[1500, 4000] ml` and nearest-50 ml half-up rounding.
+- Drink water-content approximations: `juice = 0.90`, `smoothie = 0.85`, `other = 0.90`.
+- General safety guidance shown in the app: treat the target as a guide, listen to thirst, and avoid drinking more than ~1 L per hour.

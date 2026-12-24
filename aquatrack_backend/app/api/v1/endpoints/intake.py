@@ -409,7 +409,9 @@ async def update_intake_log(
         new_volume = update_data.get("volume_ml", intake_log.volume_ml)
         new_liquid_type = update_data.get("liquid_type", intake_log.liquid_type)
 
-        hydration_factor = HYDRATION_FACTORS.get(new_liquid_type, 0.75)
+        hydration_factor = HYDRATION_FACTORS.get(
+            new_liquid_type, HYDRATION_FACTORS["other"]
+        )
         effective_volume = int(new_volume * hydration_factor)
         base_xp = max(1, new_volume // 100)
 

@@ -17,7 +17,7 @@ def intake_client(db, user):
     app.dependency_overrides.clear()
 
 
-def test_create_smoothie_log_uses_0_9_hydration_factor(intake_client):
+def test_create_smoothie_log_uses_0_85_hydration_factor(intake_client):
     res = intake_client.post(
         "/api/v1/intake/",
         json={"volume_ml": 500, "liquid_type": "smoothie"},
@@ -25,11 +25,11 @@ def test_create_smoothie_log_uses_0_9_hydration_factor(intake_client):
     assert res.status_code == 201
     log = res.json()["intake_log"]
     assert log["liquid_type"] == "smoothie"
-    assert log["hydration_factor"] == 0.9
-    assert log["effective_volume_ml"] == 450
+    assert log["hydration_factor"] == 0.85
+    assert log["effective_volume_ml"] == 425
 
 
-def test_update_log_to_smoothie_uses_0_9_hydration_factor(intake_client):
+def test_update_log_to_smoothie_uses_0_85_hydration_factor(intake_client):
     created = intake_client.post(
         "/api/v1/intake/",
         json={"volume_ml": 400, "liquid_type": "water"},
@@ -44,8 +44,8 @@ def test_update_log_to_smoothie_uses_0_9_hydration_factor(intake_client):
     assert updated.status_code == 200
     body = updated.json()
     assert body["liquid_type"] == "smoothie"
-    assert body["hydration_factor"] == 0.9
-    assert body["effective_volume_ml"] == 360
+    assert body["hydration_factor"] == 0.85
+    assert body["effective_volume_ml"] == 340
 
 
 def test_unknown_liquid_type_rejected_on_create_and_update(intake_client):
@@ -75,7 +75,7 @@ def test_update_permits_omitted_or_null_liquid_type(intake_client):
 
     created = intake_client.post(
         "/api/v1/intake/",
-        json={"volume_ml": 200, "liquid_type": "tea"},
+        json={"volume_ml": 200, "liquid_type": "juice"},
     )
     assert created.status_code == 201
     log_id = created.json()["intake_log"]["id"]
@@ -86,20 +86,20 @@ def test_update_permits_omitted_or_null_liquid_type(intake_client):
     )
     assert updated.status_code == 200
     body = updated.json()
-    assert body["liquid_type"] == "tea"
-    assert body["hydration_factor"] == 0.85
-    assert body["effective_volume_ml"] == 255
+    assert body["liquid_type"] == "juice"
+    assert body["hydration_factor"] == 0.9
+    assert body["effective_volume_ml"] == 270
 
 
-def test_existing_hydration_factors_are_preserved():
+def test_hydration_factors_match_evidence_based_table():
     assert HYDRATION_FACTORS == {
         "water": 1.0,
-        "tea": 0.85,
-        "coffee": 0.8,
-        "juice": 0.7,
-        "smoothie": 0.9,
-        "sports_drink": 0.9,
-        "other": 0.75,
+        "tea": 1.0,
+        "coffee": 1.0,
+        "juice": 0.9,
+        "smoothie": 0.85,
+        "sports_drink": 1.0,
+        "other": 0.9,
     }
 
 

@@ -128,8 +128,8 @@ Quick replies (sau AI message):
   [Uống 250ml ngay]  [Xem tiến độ]  [Đặt nhắc nhở]
 
 Context-aware triggers:
-  - Log cà phê → "cà phê có tính lợi tiểu, thêm +250ml"
-  - Temp ≥ 34°C → "tăng goal từ 2,500ml lên 2,800ml"
+  - Log cà phê / trà → tính 100% lượng nước như nước lọc (không cộng bù lợi tiểu; xem ADR-0012)
+  - Temp ≥ 34°C → "trời nóng, nhớ uống đều nước"
   - Chậm tiến độ → "đã 14h mà mới đạt 28%"
   - Gần streak → "chỉ còn 380ml nữa, streak 13 ngày!"
 ```
@@ -226,11 +226,11 @@ Preview card "SAU KHI LOG":
 CTA: [Log 250ml] — full width, cyan
 ```
 
-**Hydration coefficient (tự động tính):**
+**Drink factors (tự động tính; xem ADR-0012):**
 ```dart
 const hydrationCoeff = {
-  'water': 1.00, 'tea': 0.90, 'coffee': 0.80,
-  'juice': 0.85, 'smoothie': 0.90,
+  'water': 1.00, 'tea': 1.00, 'coffee': 1.00, 'sports_drink': 1.00,
+  'juice': 0.90, 'smoothie': 0.85, 'other': 0.90,
 };
 effective_ml = amount * hydrationCoeff[type]
 ```
@@ -375,11 +375,8 @@ Color dropColor(HomeState state) => switch (state) {
 # backend/services/ai_coach_service.py
 
 TRIGGERS = [
-    {
-        "condition": lambda log, weather: log.liquid_type == "coffee",
-        "message": "Cà phê bạn vừa log có tính lợi tiểu — cần thêm +250ml để bù lại.",
-        "quick_replies": ["Uống 250ml ngay", "Xem tiến độ", "Đặt nhắc nhở"],
-    },
+    # Coffee and tea hydrate on par with water for regular drinkers (ADR-0012);
+    # do not trigger a diuretic +250ml penalty.
     {
         "condition": lambda log, weather: weather.temp >= 34,
         "message": lambda goal, temp: f"HCMC đang {temp}°C. Mình đã tự động tăng goal hôm nay lên {goal+300}ml.",
@@ -400,34 +397,23 @@ TRIGGERS = [
 
 ---
 
-## 8. Personalization — Daily Goal Formula
+## 8. Personalization — Daily Drink Goal Formula (ADR-0012)
+
+Single pure formula shared by `aquatrack_backend/app/services/water_goal.py` and `aquatrack_app/lib/core/hydration/water_goal.dart` (verified by `docs/water-goal-vectors.json`). Goal represents **drinks only** (excluding food water):
 
 ```python
-def calculate_daily_goal(profile, temp_celsius: float) -> int:
-    base = profile.weight_kg * 35
-
-    activity_map = {
-        'sedentary': 1.00, 'light': 1.10, 'moderate': 1.20,
-        'active': 1.35, 'athlete': 1.50,
-    }
-    a = activity_map.get(profile.activity_level, 1.10)
-
-    c = 1.0 if temp_celsius < 25 else \
-        1.1 if temp_celsius < 30 else \
-        1.2 if temp_celsius < 35 else 1.3
-
-    health_delta = {
-        'pregnant': 300, 'breastfeeding': 500,
-        'kidney_stone': 500, 'kidney_disease': -300, 'diabetes': 200,
-    }
-    h = sum(health_delta.get(x, 0) for x in (profile.health_conditions or []))
-
-    type_bonus = {
-        'gymmer': 200, 'runner': 400, 'outdoor_worker': 300, 'athlete': 500,
-    }
-    s = sum(type_bonus.get(t, 0) for t in (profile.user_type or []))
-
-    return round(((base * a * c) + h + s) / 50) * 50
+# Healthy adults/teens (age >= 14), no kidney/heart disease:
+#   base     = 2000 (male) | 1600 (female/other/unknown)     # EFSA fluid AI
+#   weight   = (weight_kg - (70 male | 60 otherwise)) * 9.75 # Yamada 2022 * 0.68
+#   activity = (min(2.4, activity_pal + job_inc) - 1.6) * 730
+#   personal = max(base, base + weight + activity) + 300     # +300ml Vietnam heat
+#   + 300 if pregnant, or + 700 if lactating (700 only if both)
+#   goal = clamp(round_nearest_50_half_up(total), 1500, 4000)
+#
+# Children (<14): plain EFSA base (9-13: 1600 male / 1500 other; <=8: 1200),
+#   no personal adjustments and no 1500ml floor.
+# Kidney/heart disease (any age): plain EFSA base + needs_medical_advice=True.
+# Coffee, alcohol, vegetables, diabetes, hypertension, gout do not change the goal.
 ```
 
 ---

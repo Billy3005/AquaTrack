@@ -21,7 +21,9 @@ class CRUDIntakeLog(CRUDBase[IntakeLog, IntakeLogCreate, IntakeLogUpdate]):
     ) -> IntakeLog:
         """Create new intake log with server-side calculations"""
         # Calculate hydration factor based on liquid type
-        hydration_factor = HYDRATION_FACTORS.get(obj_in.liquid_type, 0.75)
+        hydration_factor = HYDRATION_FACTORS.get(
+            obj_in.liquid_type, HYDRATION_FACTORS["other"]
+        )
         effective_volume = int(obj_in.volume_ml * hydration_factor)
 
         # Flat 20 XP per log, capped at 200 XP per calendar day.

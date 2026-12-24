@@ -43,8 +43,8 @@ enum HealthCondition {
   diabetes,
   @JsonValue('hypertension')
   hypertension,
-  @JsonValue('neurological')
-  neurological,
+  @JsonValue('kidney')
+  kidney,
   @JsonValue('heart')
   heart,
   @JsonValue('pregnant')
@@ -289,8 +289,8 @@ extension HealthConditionExtension on HealthCondition {
         return 'Tiểu đường';
       case HealthCondition.hypertension:
         return 'Cao huyết áp';
-      case HealthCondition.neurological:
-        return 'Bệnh thần kinh';
+      case HealthCondition.kidney:
+        return 'Bệnh thận';
       case HealthCondition.heart:
         return 'Tim mạch';
       case HealthCondition.pregnant:

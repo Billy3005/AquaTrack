@@ -46,24 +46,40 @@ def _check_profile_complete(user: User) -> bool:
     return all(field is not None for field in required_fields)
 
 
+def _coerce_enum(enum_cls, value, default):
+    if isinstance(value, enum_cls):
+        return value
+    if value is None:
+        return default
+    try:
+        return enum_cls(str(value).strip().lower())
+    except ValueError:
+        return default
+
+
 def _user_to_water_profile(user: User) -> UserWaterProfile:
     """Convert User model to UserWaterProfile for calculation"""
     if not _check_profile_complete(user):
         raise ValueError("Thông tin chưa đủ để tính toán")
 
+    conditions = [
+        _coerce_enum(HealthCondition, cond, HealthCondition.NONE)
+        for cond in (user.health_conditions or ["none"])
+    ]
+
     return UserWaterProfile(
-        gender=Gender(user.gender),
+        gender=_coerce_enum(Gender, user.gender, Gender.OTHER),
         age=user.age,
         height=user.height,
         weight=user.weight,
-        activity_level=ActivityLevel(user.activity_level),
-        job_type=JobType(user.job_type),
-        health_conditions=[
-            HealthCondition(cond) for cond in (user.health_conditions or ["none"])
-        ],
-        veggie_intake=VeggieIntake(user.veggie_intake),
-        coffee_cups_per_day=user.coffee_cups_per_day,
-        alcohol_units_per_day=user.alcohol_units_per_day,
+        activity_level=_coerce_enum(
+            ActivityLevel, user.activity_level, ActivityLevel.MODERATE
+        ),
+        job_type=_coerce_enum(JobType, user.job_type, JobType.OFFICE),
+        health_conditions=conditions or [HealthCondition.NONE],
+        veggie_intake=_coerce_enum(VeggieIntake, user.veggie_intake, VeggieIntake.MID),
+        coffee_cups_per_day=user.coffee_cups_per_day or 0,
+        alcohol_units_per_day=user.alcohol_units_per_day or 0,
     )
 
 
@@ -114,6 +130,10 @@ def update_water_profile(
 
     for field, value in update_data.items():
         if hasattr(current_user, field):
+            if field == "health_conditions" and isinstance(value, list):
+                value = [c.value if hasattr(c, "value") else c for c in value]
+            elif hasattr(value, "value"):
+                value = value.value
             setattr(current_user, field, value)
 
     # Check if profile is now complete
@@ -218,7 +238,7 @@ def get_user_summary(
     # Gender + Age
     gender_map = {"male": "Nam", "female": "Nữ", "other": "Khác"}
     gender_display = gender_map.get(current_user.gender, "Không rõ")
-    gender_age = f"{gender_display} - {current_user.age} tuoi"
+    gender_age = f"{gender_display} - {current_user.age} tuổi"
 
     # Height + Weight
     height_weight = f"{current_user.height} cm - {current_user.weight} kg"
@@ -229,6 +249,7 @@ def get_user_summary(
         "light": "Nhẹ nhàng",
         "moderate": "Vừa phải",
         "active": "Năng động",
+        "athlete": "Rất năng động",
         "very_active": "Rất năng động",
     }
     activity = activity_map.get(current_user.activity_level, "Không rõ")
@@ -237,8 +258,10 @@ def get_user_summary(
     job_map = {
         "office": "Văn phòng",
         "mixed": "Hỗn hợp",
+        "field": "Ngoài trời",
         "outdoor": "Ngoài trời",
         "manual": "Tay chân",
+        "sport": "Thể thao chuyên nghiệp",
     }
     job = job_map.get(current_user.job_type, "Không rõ")
 

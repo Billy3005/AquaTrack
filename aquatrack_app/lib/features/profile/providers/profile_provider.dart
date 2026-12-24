@@ -215,15 +215,21 @@ class ProfileState {
     return _formatJobType(jobType);
   }
 
-  /// Format health conditions display (e.g., "Không có")
+  /// Format health conditions display (e.g., "Không có", "Bệnh thận")
   String get healthConditionsDisplay {
     if (healthConditions == null || healthConditions!.isEmpty) {
       return 'Không có';
     }
-    if (healthConditions!.contains('none')) {
-      return 'Không có';
+    final labels = <String>[];
+    for (final raw in healthConditions!) {
+      final key = raw.trim().toLowerCase();
+      if (key.isEmpty || key == 'none') continue;
+      final label = _formatHealthCondition(key);
+      if (!labels.contains(label)) {
+        labels.add(label);
+      }
     }
-    return healthConditions!.join(', ');
+    return labels.isEmpty ? 'Không có' : labels.join(', ');
   }
 
   /// Format coffee and alcohol display (e.g., "1 cốc · 0 đơn vị")
@@ -235,7 +241,7 @@ class ProfileState {
 
   String _formatGender(String? gender) {
     if (gender == null) return '--';
-    switch (gender.toLowerCase()) {
+    switch (gender.trim().toLowerCase()) {
       case 'male':
         return 'Nam';
       case 'female':
@@ -249,7 +255,7 @@ class ProfileState {
 
   String _formatActivityLevel(String? level) {
     if (level == null) return '--';
-    switch (level.toLowerCase()) {
+    switch (level.trim().toLowerCase()) {
       case 'sedentary':
         return 'Ít vận động';
       case 'light':
@@ -257,9 +263,10 @@ class ProfileState {
       case 'moderate':
         return 'Vừa phải';
       case 'active':
-        return 'Tích cực';
+        return 'Năng động';
+      case 'athlete':
       case 'very_active':
-        return 'Rất tích cực';
+        return 'Rất năng động';
       default:
         return '--';
     }
@@ -267,17 +274,44 @@ class ProfileState {
 
   String _formatJobType(String? jobType) {
     if (jobType == null) return '--';
-    switch (jobType.toLowerCase()) {
+    switch (jobType.trim().toLowerCase()) {
       case 'office':
         return 'Văn phòng';
       case 'mixed':
         return 'Hỗn hợp';
+      case 'field':
       case 'outdoor':
         return 'Ngoài trời';
       case 'manual':
-        return 'Thể lực';
+        return 'Tay chân';
+      case 'sport':
+        return 'Thể thao chuyên nghiệp';
       default:
         return '--';
+    }
+  }
+
+  String _formatHealthCondition(String condition) {
+    switch (condition) {
+      case 'none':
+        return 'Không có';
+      case 'diabetes':
+        return 'Tiểu đường';
+      case 'hypertension':
+        return 'Cao huyết áp';
+      case 'kidney':
+      case 'neurological':
+        return 'Bệnh thận';
+      case 'heart':
+        return 'Tim mạch';
+      case 'pregnant':
+        return 'Đang mang thai';
+      case 'lactating':
+        return 'Đang cho con bú';
+      case 'gout':
+        return 'Gout';
+      default:
+        return condition;
     }
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_colors.dart';
+import '../../core/hydration/water_goal.dart';
 import 'providers/profile_provider.dart';
 
 class EditBodyInfoScreen extends ConsumerStatefulWidget {
@@ -12,6 +13,9 @@ class EditBodyInfoScreen extends ConsumerStatefulWidget {
 }
 
 class _EditBodyInfoScreenState extends ConsumerState<EditBodyInfoScreen> {
+  static const int _minAge = 10;
+  static const int _maxAge = 100;
+
   // Form controllers
   String? _selectedGender;
   int _age = 25;
@@ -39,12 +43,17 @@ class _EditBodyInfoScreenState extends ConsumerState<EditBodyInfoScreen> {
     // Initialize with current profile data on first build
     if (_selectedGender == null) {
       _selectedGender = profile.gender;
-      _age = profile.age ?? 25;
-      _height = (profile.height ?? 168).toDouble();
-      _weight = profile.weight ?? 60.0;
-      _selectedActivityLevel = profile.activityLevel;
-      _selectedJobType = profile.jobType;
-      _healthConditions = profile.healthConditions ?? ['none'];
+      _age = (profile.age ?? 25).clamp(_minAge, _maxAge);
+      _height = (profile.height ?? 168).toDouble().clamp(130.0, 210.0);
+      _weight = (profile.weight ?? 60.0).clamp(30.0, 150.0);
+      _selectedActivityLevel = profile.activityLevel == 'athlete'
+          ? 'very_active'
+          : profile.activityLevel;
+      _selectedJobType =
+          profile.jobType == 'field' ? 'outdoor' : profile.jobType;
+      _healthConditions = (profile.healthConditions ?? ['none'])
+          .map((c) => c == 'neurological' ? 'kidney' : c)
+          .toList();
       _veggieIntake =
           'mid'; // Default value as profile doesn't have this field yet
       _coffeeCupsPerDay = profile.coffeeCupsPerDay ?? 1;
@@ -212,12 +221,15 @@ class _EditBodyInfoScreenState extends ConsumerState<EditBodyInfoScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               IconButton(
-                onPressed: _age > 1 ? () => setState(() => _age--) : null,
+                onPressed: _age > _minAge
+                    ? () => setState(
+                        () => _age = (_age - 1).clamp(_minAge, _maxAge))
+                    : null,
                 icon: Container(
                   width: 32,
                   height: 32,
                   decoration: BoxDecoration(
-                    color: _age > 1 ? AppColors.cyan : AppColors.surface,
+                    color: _age > _minAge ? AppColors.cyan : AppColors.surface,
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
                       color: Colors.white.withValues(alpha: 0.1),
@@ -225,7 +237,7 @@ class _EditBodyInfoScreenState extends ConsumerState<EditBodyInfoScreen> {
                   ),
                   child: Icon(
                     Icons.remove,
-                    color: _age > 1
+                    color: _age > _minAge
                         ? AppColors.background
                         : AppColors.textSecondary,
                     size: 16,
@@ -242,12 +254,15 @@ class _EditBodyInfoScreenState extends ConsumerState<EditBodyInfoScreen> {
                 ),
               ),
               IconButton(
-                onPressed: _age < 120 ? () => setState(() => _age++) : null,
+                onPressed: _age < _maxAge
+                    ? () => setState(
+                        () => _age = (_age + 1).clamp(_minAge, _maxAge))
+                    : null,
                 icon: Container(
                   width: 32,
                   height: 32,
                   decoration: BoxDecoration(
-                    color: _age < 120 ? AppColors.cyan : AppColors.surface,
+                    color: _age < _maxAge ? AppColors.cyan : AppColors.surface,
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
                       color: Colors.white.withValues(alpha: 0.1),
@@ -255,7 +270,7 @@ class _EditBodyInfoScreenState extends ConsumerState<EditBodyInfoScreen> {
                   ),
                   child: Icon(
                     Icons.add,
-                    color: _age < 120
+                    color: _age < _maxAge
                         ? AppColors.background
                         : AppColors.textSecondary,
                     size: 16,
@@ -677,6 +692,41 @@ class _EditBodyInfoScreenState extends ConsumerState<EditBodyInfoScreen> {
             .map((entry) => _buildHealthOption(
                 entry.key, entry.value['label']!, entry.value['desc']!))
             .toList(),
+        if (calculateWaterGoal(
+          gender: _selectedGender,
+          age: _age,
+          weightKg: _weight,
+          activityLevel: _selectedActivityLevel,
+          jobType: _selectedJobType,
+          healthConditions: _healthConditions,
+        ).needsMedicalAdvice)
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFBBF24).withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: const Color(0xFFFBBF24).withValues(alpha: 0.3),
+              ),
+            ),
+            child: const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline, color: Color(0xFFFBBF24), size: 18),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Con số mục tiêu chỉ là mức tham khảo chung, không phải giới hạn điều trị. Với bệnh thận hoặc tim mạch, hãy dùng lượng nước bác sĩ của bạn chỉ định.',
+                    style: TextStyle(
+                      color: Color(0xFFFDE68A),
+                      fontSize: 12,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -1217,7 +1267,7 @@ class _EditBodyInfoScreenState extends ConsumerState<EditBodyInfoScreen> {
       // Call backend API to update body info
       await profileNotifier.updateBodyInfo(
         gender: _selectedGender,
-        age: _age,
+        age: _age.clamp(_minAge, _maxAge),
         height: _height.round(),
         weight: _weight,
         activityLevel: _selectedActivityLevel,
