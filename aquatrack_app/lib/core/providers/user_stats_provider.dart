@@ -1,7 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../repositories/user_repository.dart';
 import '../../features/auth/presentation/providers/auth_providers.dart';
+import '../repositories/user_repository.dart';
+import '../utils/level_name.dart';
 
 /// Provider for refreshing user stats - increment to refresh
 final userStatsRefreshProvider = StateProvider<int>((ref) => 0);
@@ -47,22 +48,11 @@ Future<UserStatsData> _loadUserStats(UserRepository userRepository) async {
 
       // Real spendable coin balance from backend
       coins: user.coins,
-      levelName: _getLevelName(user.level),
+      levelName: levelNameFor(user.level),
     );
   } catch (e) {
     throw Exception('Failed to load user stats: $e');
   }
-}
-
-/// Get level name based on current level
-String _getLevelName(int level) {
-  if (level >= 50) return 'Thần nước';
-  if (level >= 40) return 'Chuyên gia hydration';
-  if (level >= 30) return 'Bậc thầy nước';
-  if (level >= 20) return 'Ninja hydration';
-  if (level >= 10) return 'Chiến binh nước';
-  if (level >= 5) return 'Người uống nước';
-  return 'Tân binh';
 }
 
 /// Data class for user stats

@@ -9,7 +9,6 @@ Ownership model (see CONTEXT.md):
   - `level`  → owned when current_level >= level_req      (derived, not stored)
   - `streak` → owned when longest_streak >= streak_req    (derived, not stored)
   - `coin`   → owned once purchased                        (stored in owned_avatars)
-  - `mission`→ planned, never owned yet ("Sắp ra mắt")
 A few avatars offer two paths (e.g. level OR coin); meeting either grants it.
 """
 
@@ -33,14 +32,12 @@ class AvatarSpec:
         level_req: Optional[int] = None,
         streak_req: Optional[int] = None,
         coin_price: Optional[int] = None,
-        mission: bool = False,
         default: bool = False,
     ):
         self.id = avatar_id
         self.level_req = level_req
         self.streak_req = streak_req
         self.coin_price = coin_price
-        self.mission = mission
         self.default = default
 
 
@@ -52,10 +49,10 @@ AVATAR_CATALOG: dict[str, AvatarSpec] = {
         AvatarSpec("giot_nuoc", level_req=1, default=True),
         AvatarSpec("suong_mai", level_req=3),
         AvatarSpec("suoi_non", level_req=6),
-        # RARE — level OR coins / mission
+        # RARE — level OR coins / streak
         AvatarSpec("dong_chay", level_req=10, coin_price=280),
         AvatarSpec("thuy_ba", level_req=14, coin_price=320),
-        AvatarSpec("lam_ha", mission=True),
+        AvatarSpec("lam_ha", streak_req=30),
         # EPIC — coins (some with a level alt)
         AvatarSpec("hai_lam", level_req=20, coin_price=900),
         AvatarSpec("thuy_linh", coin_price=1100),

@@ -1,13 +1,10 @@
-import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../../../shared/storage/hive_storage_service.dart';
-import '../../../core/services/auth_service.dart';
 import '../../../core/di/app_providers.dart';
 import '../../../core/models/user.dart';
-import '../../home/providers/home_provider.dart';
-import '../../level/providers/level_provider.dart';
 import '../../../core/providers/user_stats_provider.dart';
+import '../../../core/services/auth_service.dart';
+import '../../../shared/storage/hive_storage_service.dart';
 
 part 'profile_provider.g.dart';
 
@@ -25,10 +22,8 @@ class ProfileState {
   final String selectedTheme;
   final bool soundEnabled;
   final String language;
-  // Level & XP system
+  // XP inside the level lives in levelNotifierProvider.
   final int currentLevel;
-  final int totalXP;
-  final int maxXP; // Computed based on level
   final int currentStreak;
   final int longestStreak;
   // Statistics
@@ -49,6 +44,9 @@ class ProfileState {
   // True once the real account data has arrived; false while the values are
   // placeholders or the reduced offline copy, which must not be saved back.
   final bool isLoaded;
+  // True when neither the backend nor the cached account answered, even if the
+  // small offline copy could still fill in the name and avatar.
+  final bool loadFailed;
   // Computed properties
   final int coins; // Real spendable coin balance from backend
   // Avatars bought with coins (level/streak unlocks are derived, not listed).
@@ -66,8 +64,6 @@ class ProfileState {
     this.language = 'vi',
     // Level system defaults
     this.currentLevel = 1,
-    this.totalXP = 0,
-    this.maxXP = 2000,
     this.currentStreak = 0,
     this.longestStreak = 0,
     // Statistics defaults
@@ -86,6 +82,7 @@ class ProfileState {
     this.alcoholUnitsPerDay,
     this.veggieIntake,
     this.isLoaded = false,
+    this.loadFailed = false,
     this.coins = 0,
     this.ownedAvatars = const [],
   });
@@ -101,8 +98,6 @@ class ProfileState {
     bool? soundEnabled,
     String? language,
     int? currentLevel,
-    int? totalXP,
-    int? maxXP,
     int? currentStreak,
     int? longestStreak,
     int? totalLogsCount,
@@ -118,6 +113,8 @@ class ProfileState {
     int? coffeeCupsPerDay,
     int? alcoholUnitsPerDay,
     String? veggieIntake,
+    bool? isLoaded,
+    bool? loadFailed,
     int? coins,
     List<String>? ownedAvatars,
   }) {
@@ -132,8 +129,6 @@ class ProfileState {
       soundEnabled: soundEnabled ?? this.soundEnabled,
       language: language ?? this.language,
       currentLevel: currentLevel ?? this.currentLevel,
-      totalXP: totalXP ?? this.totalXP,
-      maxXP: maxXP ?? this.maxXP,
       currentStreak: currentStreak ?? this.currentStreak,
       longestStreak: longestStreak ?? this.longestStreak,
       totalLogsCount: totalLogsCount ?? this.totalLogsCount,
@@ -149,7 +144,8 @@ class ProfileState {
       coffeeCupsPerDay: coffeeCupsPerDay ?? this.coffeeCupsPerDay,
       alcoholUnitsPerDay: alcoholUnitsPerDay ?? this.alcoholUnitsPerDay,
       veggieIntake: veggieIntake ?? this.veggieIntake,
-      isLoaded: isLoaded,
+      isLoaded: isLoaded ?? this.isLoaded,
+      loadFailed: loadFailed ?? this.loadFailed,
       coins: coins ?? this.coins,
       ownedAvatars: ownedAvatars ?? this.ownedAvatars,
     );
@@ -161,13 +157,6 @@ class ProfileState {
   String get displayName {
     final fn = fullName.trim();
     return fn.isNotEmpty ? fn : userName;
-  }
-
-  /// Format total volume as liters (e.g., "284L")
-  String get totalVolumeLiters {
-    if (totalVolumeMl == 0) return '0L';
-    final liters = totalVolumeMl / 1000;
-    return '${liters.toStringAsFixed(0)}L';
   }
 
   /// Calculate days since joined
@@ -183,36 +172,19 @@ class ProfileState {
     }
   }
 
-  /// Format level display (e.g., "LV 7")
-  String get levelDisplay => 'LV $currentLevel';
-
-  /// Format XP progress (e.g., "1240 / 2000 XP")
-  String get xpProgressDisplay => '$totalXP / $maxXP XP';
-
-  /// Calculate XP progress percentage (0-100)
-  double get xpProgress =>
-      maxXP > 0 ? (totalXP / maxXP * 100).clamp(0, 100) : 0;
-
-  /// Format coins display (e.g., "1.2K" for 1240)
-  String get coinsDisplay {
-    if (coins < 1000) return coins.toString();
-    final k = coins / 1000;
-    return '${k.toStringAsFixed(1)}K';
-  }
-
   // Body information computed properties
-  /// Format weight and height display (e.g., "62 kg · 168 cm")
+  /// Format weight and height display (e.g., "62 kg, 168 cm")
   String get weightHeightDisplay {
     final weightStr = weight?.toStringAsFixed(0) ?? '--';
     final heightStr = height?.toString() ?? '--';
-    return '$weightStr kg · $heightStr cm';
+    return '$weightStr kg, $heightStr cm';
   }
 
-  /// Format gender and age display (e.g., "Nam · 28")
+  /// Format gender and age display (e.g., "Nam, 28 tuổi")
   String get genderAgeDisplay {
     final genderStr = _formatGender(gender);
-    final ageStr = age?.toString() ?? '--';
-    return '$genderStr · $ageStr';
+    final ageStr = age != null ? '$age tuổi' : '--';
+    return '$genderStr, $ageStr';
   }
 
   /// Format activity level display (e.g., "Vừa phải")
@@ -242,11 +214,11 @@ class ProfileState {
     return labels.isEmpty ? 'Không có' : labels.join(', ');
   }
 
-  /// Format coffee and alcohol display (e.g., "1 cốc · 0 đơn vị")
+  /// Format coffee and alcohol display (e.g., "1 cốc cà phê, 0 đơn vị rượu")
   String get coffeealcoholDisplay {
     final coffeeStr = coffeeCupsPerDay?.toString() ?? '0';
     final alcoholStr = alcoholUnitsPerDay?.toString() ?? '0';
-    return '$coffeeStr cốc · $alcoholStr đơn vị';
+    return '$coffeeStr cốc cà phê, $alcoholStr đơn vị rượu';
   }
 
   String _formatGender(String? gender) {
@@ -331,22 +303,19 @@ class ProfileState {
 class ProfileNotifier extends _$ProfileNotifier {
   @override
   ProfileState build() {
-    debugPrint('🔄 ProfileNotifier: build() called - starting profile load');
-    _loadProfile();
+    Future.microtask(_loadProfile);
     return const ProfileState(
-      userName: 'Aqua Warrior',
-      selectedAvatar: 'avatar_1',
-      dailyGoalMl: 2000,
-      // Default level & progression
+      userName: '',
+      selectedAvatar: 'giot_nuoc',
+      dailyGoalMl: 0,
       currentLevel: 1,
-      totalXP: 0,
-      maxXP: 1000,
       currentStreak: 0,
       longestStreak: 0,
-      // Default statistics
       totalLogsCount: 0,
       totalVolumeMl: 0,
       createdAt: '',
+      isLoaded: false,
+      loadFailed: false,
       coins: 0,
     );
   }
@@ -354,95 +323,64 @@ class ProfileNotifier extends _$ProfileNotifier {
   /// Fetch fresh user data from backend API
   Future<Map<String, dynamic>?> _fetchUserDataFromBackend() async {
     try {
-      // Call /users/profile for complete user data via the shared ApiClient
       final apiService = ref.read(apiClientProvider);
-      debugPrint('🌐 ProfileProvider: Calling API endpoint...');
       final response = await apiService.get('/users/profile');
-      debugPrint(
-          '🌐 ProfileProvider: API response received: status=${response.statusCode}, data type=${response.data.runtimeType}');
 
-      if (response.statusCode == 200 && response.data != null) {
-        final userData = response.data!;
-        debugPrint(
-            '✅ ProfileProvider: Fresh backend data loaded - ${userData['username'] ?? userData['email']}');
-        debugPrint('📊 Raw API Response: $userData');
-        debugPrint(
-            '📊 Body data: weight=${userData['weight']}, height=${userData['height']}, gender=${userData['gender']}, activity=${userData['activity_level']}');
-        debugPrint(
-            '☕ Diet data: coffee=${userData['coffee_cups_per_day']}, alcohol=${userData['alcohol_units_per_day']}');
-
-        // Also update local cache with fresh data
-        final authService = AuthService();
-        await authService.storeUserData(userData);
-
-        return userData;
-      } else {
-        debugPrint(
-            '❌ ProfileProvider: Backend API failed: ${response.statusCode} or null data');
-        if (response.data == null) {
-          debugPrint('❌ ProfileProvider: Response data is null!');
+      if (response.statusCode == 200 && response.data is Map) {
+        final userData = Map<String, dynamic>.from(response.data as Map);
+        try {
+          final authService = AuthService();
+          await authService.storeUserData(userData);
+        } catch (_) {
+          // Local cache write is best-effort (and unavailable in unit tests).
         }
-        return null;
+        return userData;
       }
-    } catch (e) {
-      debugPrint('❌ ProfileProvider: Error fetching backend data: $e');
+      return null;
+    } catch (_) {
       return null;
     }
   }
 
-  /// Load profile from backend with Hive fallback
+  /// Load profile from backend with cached fallback. Sets `loadFailed: true`
+  /// when neither backend nor local cache supplies account data.
   Future<void> _loadProfile() async {
+    if (state.loadFailed) {
+      state = state.copyWith(loadFailed: false);
+    }
     try {
-      // First, try to get fresh data from backend API
       Map<String, dynamic>? userData = await _fetchUserDataFromBackend();
 
-      // If backend fails, fallback to cached data
       if (userData == null) {
-        final authService = AuthService();
-        userData = await authService.getUserData();
+        try {
+          final authService = AuthService();
+          userData = await authService.getUserData();
+        } catch (_) {
+          userData = null;
+        }
       }
 
       if (userData != null) {
-        debugPrint(
-            '📥 ProfileProvider: Backend data received: ${userData.keys}');
-
-        // Parse userData into User model to handle all fields properly
         try {
           final user = User.fromJson(userData);
-          debugPrint('👤 User: ${user.username}, Email: ${user.email}');
-          debugPrint(
-              '📊 Body: gender=${user.gender}, age=${user.age}, height=${user.height}, weight=${user.weight}');
-          debugPrint(
-              '🏃 Activity: ${user.activityLevel}, Job: ${user.jobType}');
-          debugPrint(
-              '☕ Diet: coffee=${user.coffeeCupsPerDay}, alcohol=${user.alcoholUnitsPerDay}');
-
           final level = user.level;
-          final totalXP = user.totalXp;
-          final maxXP = _calculateMaxXPForLevel(level);
 
           state = ProfileState(
             userName: user.username ?? user.email.split('@')[0],
             fullName: user.fullName ?? '',
             userEmail: user.email,
-            selectedAvatar: user.avatarId ?? 'avatar_1',
-            // Use calculated goal from Water Formula, fallback to daily_goal_ml
+            selectedAvatar: user.avatarId ?? 'giot_nuoc',
             dailyGoalMl: user.calculatedDailyGoalMl ?? user.dailyGoalMl,
             notificationsEnabled: user.notificationsEnabled,
             selectedTheme: user.themePreference,
             soundEnabled: user.soundEnabled,
             language: user.languagePreference,
-            // Level & progression
             currentLevel: level,
-            totalXP: totalXP,
-            maxXP: maxXP,
             currentStreak: user.currentStreak ?? 0,
             longestStreak: user.longestStreak ?? 0,
-            // Statistics
             totalLogsCount: user.totalLogsCount ?? 0,
             totalVolumeMl: user.totalVolumeMl ?? 0,
             createdAt: user.createdAt.toIso8601String(),
-            // Body information from User model
             gender: user.gender,
             age: user.age,
             height: user.height,
@@ -454,107 +392,102 @@ class ProfileNotifier extends _$ProfileNotifier {
             alcoholUnitsPerDay: user.alcoholUnitsPerDay,
             veggieIntake: userData['veggie_intake']?.toString(),
             isLoaded: true,
-            // Real spendable coin balance from backend
+            loadFailed: false,
             coins: user.coins,
             ownedAvatars: _parseOwnedAvatars(userData),
           );
 
-          // Sync to local storage for offline fallback
           await _saveProfile();
-          debugPrint(
-              '✅ ProfileProvider: Loaded from backend via User model - ${state.userName}');
-          debugPrint(
-              '✅ Body info loaded: ${state.gender}, ${state.age}y, ${state.height}cm, ${state.weight}kg');
           return;
-        } catch (e) {
-          debugPrint('❌ ProfileProvider: Error parsing User model: $e');
-          // Fallback to direct parsing if User model fails
-          debugPrint('🔄 ProfileProvider: Attempting direct JSON parsing...');
+        } catch (_) {
           try {
-            // Parse directly from JSON without User model
+            final parsedLevel = (userData['current_level'] as num?)?.toInt() ??
+                (userData['level'] as num?)?.toInt() ??
+                1;
             state = ProfileState(
               userName: userData['username']?.toString() ??
-                  userData['email']?.split('@')[0] ??
-                  'Aqua Warrior',
+                  userData['email']?.toString().split('@')[0] ??
+                  '',
               fullName: userData['full_name']?.toString() ?? '',
               userEmail: userData['email']?.toString() ?? '',
-              selectedAvatar: userData['avatar_id']?.toString() ?? 'avatar_1',
-              dailyGoalMl: userData['calculated_daily_goal_ml'] as int? ??
-                  userData['daily_goal_ml'] as int? ??
-                  2000,
+              selectedAvatar: userData['avatar_id']?.toString() ?? 'giot_nuoc',
+              dailyGoalMl:
+                  (userData['calculated_daily_goal_ml'] as num?)?.toInt() ??
+                      (userData['daily_goal_ml'] as num?)?.toInt() ??
+                      2000,
               notificationsEnabled:
                   userData['notifications_enabled'] as bool? ?? true,
               selectedTheme: userData['theme_preference']?.toString() ?? 'dark',
               soundEnabled: userData['sound_enabled'] as bool? ?? true,
               language: userData['language_preference']?.toString() ?? 'vi',
-              // Level & progression
-              currentLevel: userData['current_level'] as int? ??
-                  userData['level'] as int? ??
-                  1,
-              totalXP: userData['total_xp'] as int? ?? 0,
-              maxXP: _calculateMaxXPForLevel(
-                  userData['current_level'] as int? ??
-                      userData['level'] as int? ??
-                      1),
-              currentStreak: userData['current_streak'] as int? ?? 0,
-              longestStreak: userData['longest_streak'] as int? ?? 0,
-              // Statistics
-              totalLogsCount: userData['total_logs_count'] as int? ?? 0,
-              totalVolumeMl: userData['total_volume_ml'] as int? ?? 0,
-              createdAt: userData['created_at']?.toString() ??
-                  DateTime.now().toIso8601String(),
-              // Body information - direct from JSON
+              currentLevel: parsedLevel,
+              currentStreak: (userData['current_streak'] as num?)?.toInt() ?? 0,
+              longestStreak: (userData['longest_streak'] as num?)?.toInt() ?? 0,
+              totalLogsCount:
+                  (userData['total_logs_count'] as num?)?.toInt() ?? 0,
+              totalVolumeMl:
+                  (userData['total_volume_ml'] as num?)?.toInt() ?? 0,
+              createdAt: userData['created_at']?.toString() ?? '',
               gender: userData['gender']?.toString(),
-              age: userData['age'] as int?,
-              height: userData['height'] as int?,
-              weight: userData['weight']?.toDouble(),
+              age: (userData['age'] as num?)?.toInt(),
+              height: (userData['height'] as num?)?.toInt(),
+              weight: (userData['weight'] as num?)?.toDouble(),
               activityLevel: userData['activity_level']?.toString(),
               jobType: userData['job_type']?.toString(),
               healthConditions: userData['health_conditions'] != null
-                  ? List<String>.from(userData['health_conditions'])
+                  ? List<String>.from(userData['health_conditions'] as List)
                   : null,
-              coffeeCupsPerDay: userData['coffee_cups_per_day'] as int?,
-              alcoholUnitsPerDay: userData['alcohol_units_per_day'] as int?,
+              coffeeCupsPerDay:
+                  (userData['coffee_cups_per_day'] as num?)?.toInt(),
+              alcoholUnitsPerDay:
+                  (userData['alcohol_units_per_day'] as num?)?.toInt(),
               veggieIntake: userData['veggie_intake']?.toString(),
               isLoaded: true,
-              // Real spendable coin balance from backend
-              coins: userData['coins'] as int? ?? 0,
+              loadFailed: false,
+              coins: (userData['coins'] as num?)?.toInt() ?? 0,
               ownedAvatars: _parseOwnedAvatars(userData),
             );
 
             await _saveProfile();
-            debugPrint('✅ ProfileProvider: Loaded via direct JSON parsing');
-            debugPrint(
-                '✅ Body info: gender=${state.gender}, age=${state.age}, height=${state.height}, weight=${state.weight}');
             return;
-          } catch (parseError) {
-            debugPrint(
-                '❌ ProfileProvider: Direct parsing also failed: $parseError');
+          } catch (_) {
+            // Fall through to cache / error state.
           }
         }
       }
 
-      // Fallback to local storage if no backend data
-      final storage = HiveStorageService.instance;
-      final profileData = await storage.loadSetting<Map>('user_profile');
+      // Fallback to local storage if no backend data.
+      try {
+        final storage = HiveStorageService.instance;
+        final profileData = await storage.loadSetting<Map>('user_profile');
 
-      if (profileData != null) {
-        final data = Map<String, dynamic>.from(profileData);
-        state = ProfileState(
-          userName: data['userName'] ?? 'Aqua Warrior',
-          fullName: data['fullName'] ?? '',
-          userEmail: data['userEmail'] ?? '',
-          selectedAvatar: data['selectedAvatar'] ?? 'avatar_1',
-          dailyGoalMl: data['dailyGoalMl'] ?? 2000,
-          notificationsEnabled: data['notificationsEnabled'] ?? true,
-          selectedTheme: data['selectedTheme'] ?? 'dark',
-          soundEnabled: data['soundEnabled'] ?? true,
-          language: data['language'] ?? 'vi',
-        );
-        debugPrint('✅ ProfileProvider: Loaded from local storage fallback');
+        if (profileData != null) {
+          final data = Map<String, dynamic>.from(profileData);
+          state = ProfileState(
+            userName: data['userName']?.toString() ?? '',
+            fullName: data['fullName']?.toString() ?? '',
+            userEmail: data['userEmail']?.toString() ?? '',
+            selectedAvatar: data['selectedAvatar']?.toString() ?? 'giot_nuoc',
+            dailyGoalMl: (data['dailyGoalMl'] as num?)?.toInt() ?? 0,
+            notificationsEnabled: data['notificationsEnabled'] as bool? ?? true,
+            selectedTheme: data['selectedTheme']?.toString() ?? 'dark',
+            soundEnabled: data['soundEnabled'] as bool? ?? true,
+            language: data['language']?.toString() ?? 'vi',
+            isLoaded: false,
+            // Name and avatar only: screens that need the account itself must
+            // offer a retry instead of waiting for data that is not coming.
+            loadFailed: true,
+          );
+          return;
+        }
+      } catch (_) {
+        // Storage unavailable.
       }
-    } catch (e) {
-      debugPrint('❌ ProfileProvider: Error loading profile: $e');
+
+      // Both backend and local cache have nothing.
+      state = state.copyWith(isLoaded: false, loadFailed: true);
+    } catch (_) {
+      state = state.copyWith(isLoaded: false, loadFailed: true);
     }
   }
 
@@ -573,8 +506,8 @@ class ProfileNotifier extends _$ProfileNotifier {
         'soundEnabled': state.soundEnabled,
         'language': state.language,
       });
-    } catch (e) {
-      debugPrint('❌ ProfileProvider: Error saving profile: $e');
+    } catch (_) {
+      // Best-effort local persistence.
     }
   }
 
@@ -683,8 +616,6 @@ class ProfileNotifier extends _$ProfileNotifier {
 
   /// Refresh profile data from backend (call after onboarding completion)
   Future<void> refreshProfile() async {
-    debugPrint(
-        '🔄 ProfileNotifier: refreshProfile() called - reloading from backend');
     await _loadProfile();
   }
 
@@ -701,137 +632,33 @@ class ProfileNotifier extends _$ProfileNotifier {
     int? coffeeCupsPerDay,
     int? alcoholUnitsPerDay,
   }) async {
-    debugPrint('🔄 ProfileNotifier: updateBodyInfo() called');
+    final updateData = <String, dynamic>{};
+    if (gender != null) updateData['gender'] = gender;
+    if (age != null) updateData['age'] = age;
+    if (height != null) updateData['height'] = height;
+    if (weight != null) updateData['weight'] = weight;
+    if (activityLevel != null) updateData['activity_level'] = activityLevel;
+    if (jobType != null) updateData['job_type'] = jobType;
+    if (healthConditions != null) {
+      updateData['health_conditions'] = healthConditions;
+    }
+    if (veggieIntake != null) updateData['veggie_intake'] = veggieIntake;
+    if (coffeeCupsPerDay != null) {
+      updateData['coffee_cups_per_day'] = coffeeCupsPerDay;
+    }
+    if (alcoholUnitsPerDay != null) {
+      updateData['alcohol_units_per_day'] = alcoholUnitsPerDay;
+    }
 
-    try {
-      // Prepare update data
-      final updateData = <String, dynamic>{};
-      if (gender != null) updateData['gender'] = gender;
-      if (age != null) updateData['age'] = age;
-      if (height != null) updateData['height'] = height;
-      if (weight != null) updateData['weight'] = weight;
-      if (activityLevel != null) updateData['activity_level'] = activityLevel;
-      if (jobType != null) updateData['job_type'] = jobType;
-      if (healthConditions != null)
-        updateData['health_conditions'] = healthConditions;
-      if (veggieIntake != null) updateData['veggie_intake'] = veggieIntake;
-      if (coffeeCupsPerDay != null)
-        updateData['coffee_cups_per_day'] = coffeeCupsPerDay;
-      if (alcoholUnitsPerDay != null)
-        updateData['alcohol_units_per_day'] = alcoholUnitsPerDay;
+    final apiService = ref.read(apiClientProvider);
+    final response = await apiService.put('/users/profile', data: updateData);
 
-      debugPrint('📤 ProfileNotifier: Sending body update: $updateData');
-
-      // Call API to update profile
-      final apiService = ref.read(apiClientProvider);
-      final response = await apiService.put('/users/profile', data: updateData);
-
-      if (response.statusCode == 200 && response.data != null) {
-        debugPrint('✅ ProfileNotifier: Body info updated successfully');
-
-        // Refresh profile data to get updated calculated goal
-        await refreshProfile();
-        // Home reads its goal from here and would keep showing the old one.
-        ref.invalidate(userStatsProvider);
-      } else {
-        throw Exception('Failed to update body info: ${response.statusCode}');
-      }
-    } catch (e) {
-      debugPrint('❌ ProfileNotifier: Error updating body info: $e');
-      rethrow;
+    if (response.statusCode == 200 && response.data != null) {
+      await refreshProfile();
+      // Home reads its goal from here and would keep showing the old one.
+      ref.invalidate(userStatsProvider);
+    } else {
+      throw Exception('Failed to update body info: ${response.statusCode}');
     }
   }
-
-  /// Get user stats summary
-  ProfileStats getStats() {
-    final homeState = ref.read(homeNotifierProvider);
-    final levelState = ref.read(levelNotifierProvider);
-
-    return homeState.when(
-      data: (summary) {
-        return levelState.when(
-          data: (level) => ProfileStats(
-            currentLevel: level.currentLevel,
-            totalXP: level.currentXP,
-            currentStreak: level.currentStreak,
-            totalDrinks: _calculateTotalDrinks(),
-            averageDaily: _calculateAverageDaily(),
-            achievementsCount:
-                level.achievements.where((a) => a.isUnlocked).length,
-          ),
-          loading: () => ProfileStats.empty(),
-          error: (_, __) => ProfileStats.empty(),
-        );
-      },
-      loading: () => ProfileStats.empty(),
-      error: (_, __) => ProfileStats.empty(),
-    );
-  }
-
-  /// Calculate total drinks logged
-  int _calculateTotalDrinks() {
-    // This would ideally read from intake logs history
-    // For now, return a placeholder
-    return 156; // Placeholder
-  }
-
-  /// Calculate average daily intake
-  double _calculateAverageDaily() {
-    // This would calculate from historical data
-    // For now, return a placeholder
-    return 1850.0; // Placeholder
-  }
-
-  /// Calculate max XP required for a level (progression system)
-  int _calculateMaxXPForLevel(int level) {
-    // Progressive XP requirements: Level 1: 1000, Level 2: 1500, Level 3: 2000, etc.
-    return 1000 + ((level - 1) * 500);
-  }
-
-  /// Calculate days since user joined
-  int _calculateDaysSinceJoined(String createdAtIso) {
-    if (createdAtIso.isEmpty) return 0;
-    try {
-      final createdAt = DateTime.parse(createdAtIso);
-      final now = DateTime.now();
-      return now.difference(createdAt).inDays + 1; // +1 because counting day 1
-    } catch (e) {
-      return 0;
-    }
-  }
-
-  /// Convert total volume from ml to liters for display
-  String _formatTotalVolumeAsLiters(int volumeMl) {
-    if (volumeMl == 0) return '0L';
-    final liters = volumeMl / 1000;
-    return '${liters.toStringAsFixed(0)}L';
-  }
-}
-
-/// Profile stats summary
-class ProfileStats {
-  final int currentLevel;
-  final int totalXP;
-  final int currentStreak;
-  final int totalDrinks;
-  final double averageDaily;
-  final int achievementsCount;
-
-  const ProfileStats({
-    required this.currentLevel,
-    required this.totalXP,
-    required this.currentStreak,
-    required this.totalDrinks,
-    required this.averageDaily,
-    required this.achievementsCount,
-  });
-
-  factory ProfileStats.empty() => const ProfileStats(
-        currentLevel: 1,
-        totalXP: 0,
-        currentStreak: 0,
-        totalDrinks: 0,
-        averageDaily: 0.0,
-        achievementsCount: 0,
-      );
 }

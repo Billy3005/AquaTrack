@@ -1334,29 +1334,6 @@ class HomeNotifier extends _$HomeNotifier {
         error: (_, __) {},
       );
     });
-
-    ref.listen(levelNotifierProvider, (previous, next) {
-      next.when(
-        data: (levelState) {
-          if (_isStale(buildGen, userId)) return;
-          final currentSnap = _confirmedSnapshot;
-          if (currentSnap != null &&
-              (currentSnap.streakDays == 0 || currentSnap.currentLevel == 1)) {
-            _confirmedSnapshot = currentSnap.copyWith(
-              streakDays: currentSnap.streakDays == 0
-                  ? levelState.currentStreak
-                  : currentSnap.streakDays,
-              currentLevel: currentSnap.currentLevel == 1
-                  ? levelState.currentLevel
-                  : currentSnap.currentLevel,
-            );
-            _emitDisplayedSummary();
-          }
-        },
-        loading: () {},
-        error: (_, __) {},
-      );
-    });
   }
 }
 

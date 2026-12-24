@@ -5,6 +5,7 @@ import '../../features/friends/providers/friends_provider.dart';
 import '../../features/friends/providers/notifications_provider.dart';
 import '../../features/home/providers/home_provider.dart';
 import '../../features/level/providers/level_data_provider.dart';
+import '../../features/level/providers/level_provider.dart';
 import '../../features/missions/providers/quests_provider.dart';
 import '../../features/profile/providers/profile_provider.dart';
 import '../../features/stats/providers/stats_provider.dart';
@@ -20,6 +21,7 @@ import 'user_stats_provider.dart';
 /// on logout.
 void resetUserSession(WidgetRef ref) {
   // Level & XP
+  ref.invalidate(levelNotifierProvider);
   ref.invalidate(levelDataProvider);
   ref.invalidate(userStatsProvider);
   // Profile / avatars / coins

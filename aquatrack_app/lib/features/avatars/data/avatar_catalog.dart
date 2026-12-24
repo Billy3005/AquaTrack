@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 
 enum AquaTier { common, rare, epic, legendary }
 
-enum UnlockType { level, coin, streak, mission }
+enum UnlockType { level, coin, streak }
 
 class AquaTierStyle {
   final String name;
@@ -242,7 +242,7 @@ const List<AquaAvatarSpec> kAvatarCatalog = [
     id: 'lam_ha',
     name: 'Lam Hà',
     meaning: 'Blue River',
-    desc: 'Một dải lụa nước quấn quanh mình — phần thưởng của hành trình.',
+    desc: 'Một dải lụa nước quấn quanh mình, phần thưởng cho 30 ngày đều đặn.',
     tier: AquaTier.rare,
     body: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
     rim: Color(0xFF93C5FD),
@@ -251,9 +251,10 @@ const List<AquaAvatarSpec> kAvatarCatalog = [
     mouth: 'calm',
     features: ['ribbon', 'fins'],
     unlock: AquaUnlock(
-      type: UnlockType.mission,
-      label: 'Nhiệm vụ',
-      sub: 'Chuỗi "Dòng sông xanh"',
+      type: UnlockType.streak,
+      streakReq: 30,
+      label: 'Chuỗi 30 ngày',
+      sub: 'Giữ chuỗi để mở',
     ),
   ),
   // ── EPIC ────────────────────────────────────────────────

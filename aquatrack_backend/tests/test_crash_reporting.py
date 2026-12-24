@@ -92,8 +92,14 @@ def test_off_without_a_dsn_and_safe_with_a_bad_one():
 @pytest.mark.parametrize(
     "raw, expected",
     [
-        ("(psycopg2.errors.UniqueViolation) duplicate key\nDETAIL: x@y.vn", "(psycopg2.errors.UniqueViolation) duplicate key"),
-        ("invalid literal for int() with base 10: 'abc'", "invalid literal for int() with base 10: [removed]"),
+        (
+            "(psycopg2.errors.UniqueViolation) duplicate key\nDETAIL: x@y.vn",
+            "(psycopg2.errors.UniqueViolation) duplicate key",
+        ),
+        (
+            "invalid literal for int() with base 10: 'abc'",
+            "invalid literal for int() with base 10: [removed]",
+        ),
         ("no user an@example.com here", "no user [removed] here"),
         ("", ""),
     ],

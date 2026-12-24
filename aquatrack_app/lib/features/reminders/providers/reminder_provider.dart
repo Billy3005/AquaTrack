@@ -5,6 +5,16 @@ import '../data/hydration_schedule_store.dart';
 import '../data/reminder_slot.dart';
 import '../services/local_notification_service.dart';
 
+/// Provider for [HydrationScheduleStore] dependency injection.
+final hydrationScheduleStoreProvider = Provider<HydrationScheduleStore>(
+  (ref) => HydrationScheduleStore(),
+);
+
+/// Provider for [LocalNotificationService] dependency injection.
+final localNotificationServiceProvider = Provider<LocalNotificationService>(
+  (ref) => LocalNotificationService.instance,
+);
+
 /// Immutable UI state for the Hydration Schedule.
 @immutable
 class ReminderState {
@@ -49,12 +59,13 @@ final reminderProvider =
     NotifierProvider<ReminderNotifier, ReminderState>(ReminderNotifier.new);
 
 class ReminderNotifier extends Notifier<ReminderState> {
-  final HydrationScheduleStore _store = HydrationScheduleStore();
-  final LocalNotificationService _service = LocalNotificationService.instance;
+  HydrationScheduleStore get _store => ref.read(hydrationScheduleStoreProvider);
+  LocalNotificationService get _service =>
+      ref.read(localNotificationServiceProvider);
 
   @override
   ReminderState build() {
-    _load();
+    Future.microtask(_load);
     return const ReminderState();
   }
 
@@ -68,7 +79,7 @@ class ReminderNotifier extends Notifier<ReminderState> {
       try {
         granted = await _service.hasPermission();
       } catch (e) {
-        debugPrint('🔔 ReminderProvider: hasPermission failed: $e');
+        debugPrint('ReminderProvider: hasPermission failed: $e');
       }
 
       state = ReminderState(
@@ -86,7 +97,7 @@ class ReminderNotifier extends Notifier<ReminderState> {
     } catch (e) {
       // Storage unavailable (e.g. in tests): degrade to defaults rather than
       // throwing from the fire-and-forget loader.
-      debugPrint('🔔 ReminderProvider: load failed: $e');
+      debugPrint('ReminderProvider: load failed: $e');
       state = state.copyWith(loading: false);
     }
   }
@@ -108,8 +119,11 @@ class ReminderNotifier extends Notifier<ReminderState> {
     required ReminderTone tone,
   }) async {
     final slots = state.slots
-        .map((s) =>
-            s.id == id ? s.copyWith(hour: hour, minute: minute, tone: tone) : s)
+        .map(
+          (s) => s.id == id
+              ? s.copyWith(hour: hour, minute: minute, tone: tone)
+              : s,
+        )
         .toList();
     await _commit(slots);
   }
@@ -149,14 +163,14 @@ class ReminderNotifier extends Notifier<ReminderState> {
     await _commit(slots);
   }
 
-  /// Re-request notification permission (e.g. from the "đang tắt" hint) and
+  /// Re-request notification permission (e.g. from the "đang tắt" banner) and
   /// resync if it becomes granted.
   Future<void> ensurePermission() async {
     var granted = state.permissionGranted;
     try {
       granted = await _service.requestPermission();
     } catch (e) {
-      debugPrint('🔔 ReminderProvider: ensurePermission failed: $e');
+      debugPrint('ReminderProvider: ensurePermission failed: $e');
     }
     state = state.copyWith(permissionGranted: granted);
     await _safeSync();
@@ -173,7 +187,7 @@ class ReminderNotifier extends Notifier<ReminderState> {
       try {
         granted = await _service.requestPermission();
       } catch (e) {
-        debugPrint('🔔 ReminderProvider: requestPermission failed: $e');
+        debugPrint('ReminderProvider: requestPermission failed: $e');
       }
       state = state.copyWith(permissionGranted: granted);
     }
@@ -189,7 +203,7 @@ class ReminderNotifier extends Notifier<ReminderState> {
         await _service.cancelAll();
       }
     } catch (e) {
-      debugPrint('🔔 ReminderProvider: syncSchedule failed: $e');
+      debugPrint('ReminderProvider: syncSchedule failed: $e');
     }
   }
 }

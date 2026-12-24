@@ -4,6 +4,7 @@ import '../../../core/hydration/water_goal.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/number_format.dart';
 
 /// Public, plain-language explanation of how Wafubi derives a daily drink goal.
 /// Mirrors aquatrack_backend/aquatrack-water-formula.md and computes its worked
@@ -17,23 +18,11 @@ void showWaterFormulaInfoSheet(BuildContext context) {
   );
 }
 
-String _formatMl(int ml) {
-  final sign = ml < 0 ? '−' : '';
-  final digits = ml.abs().toString().replaceAllMapped(
-        RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-        (Match m) => '${m[1]}.',
-      );
-  return '$sign$digits ml';
-}
+String _formatMl(int ml) =>
+    '${ml < 0 ? '−' : ''}${formatThousands(ml.abs())} ml';
 
-String _formatSignedMl(int ml) {
-  final prefix = ml >= 0 ? '+' : '−';
-  final digits = ml.abs().toString().replaceAllMapped(
-        RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-        (Match m) => '${m[1]}.',
-      );
-  return '$prefix$digits ml';
-}
+String _formatSignedMl(int ml) =>
+    '${ml >= 0 ? '+' : '−'}${formatThousands(ml.abs())} ml';
 
 String _partLabel(String id) {
   switch (id) {
@@ -201,7 +190,8 @@ class _WaterFormulaSheet extends StatelessWidget {
                     const _Component(
                       label: 'Nước ép, đồ uống khác, sinh tố',
                       value: '90%, 90%, 85%',
-                      note: 'Ước lượng gần đúng theo lượng nước có trong đồ uống.',
+                      note:
+                          'Ước lượng gần đúng theo lượng nước có trong đồ uống.',
                     ),
                     const SizedBox(height: AppSpacing.md),
                     const _SectionTitle('Ví dụ thực tế'),

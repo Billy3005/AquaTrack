@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:aquatrack_app/core/di/app_providers.dart';
 import 'package:aquatrack_app/core/network/api_client.dart';
 import 'package:aquatrack_app/features/profile/providers/profile_provider.dart';
+import 'package:aquatrack_app/shared/storage/hive_storage_service.dart';
 
 class _FakeApi implements ApiClient {
   final List<Object?> sent = [];
@@ -41,6 +42,39 @@ class _FakeApi implements ApiClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FakeProfileGetApi implements ApiClient {
+  @override
+  Future<ApiResponse<T>> get<T>(
+    String endpoint, {
+    Map<String, dynamic>? queryParams,
+    T Function(dynamic)? fromJson,
+  }) async {
+    return ApiResponse<T>(
+      statusCode: 200,
+      message: 'ok',
+      data: <String, dynamic>{
+        'id': 'user_1',
+        'email': 'minh@example.com',
+        'username': 'minh_nguyen',
+        'full_name': 'Nguyễn Minh',
+        'avatar_id': 'giot_nuoc',
+        'daily_goal_ml': 2350,
+        'calculated_daily_goal_ml': 2350,
+        'weight': 68.0,
+        'height': 172,
+        'age': 28,
+        'gender': 'male',
+        'coins': 420,
+        'level': 4,
+        'total_xp': 300,
+      } as T,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// Test ProfileProvider backend integration behavior
 /// Focus: Testing behavior - does provider support real user data loading?
 void main() {
@@ -55,6 +89,12 @@ void main() {
     tempDir = await Directory.systemTemp.createTemp('aquatrack_profile_test');
     Hive.init(tempDir.path);
     await Hive.openBox('auth_storage');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) async => tempDir.path,
+    );
+    await HiveStorageService.initialize();
     SharedPreferences.setMockInitialValues({});
   });
 
@@ -64,26 +104,54 @@ void main() {
   });
 
   group('ProfileProvider Backend Integration', () {
-    test('loads user data from backend when available', () {
-      // Arrange: Create provider container
-      final container = ProviderContainer();
+    test('loads user data from backend when available', () async {
+      final api = _FakeProfileGetApi();
+      final container = ProviderContainer(
+        overrides: [apiClientProvider.overrideWithValue(api)],
+      );
+      addTearDown(container.dispose);
 
-      // Act: Read profile state (will use backend if authenticated)
+      // A screen is watching, as in the app; otherwise the provider is dropped
+      // between the request and its answer.
+      final sub = container.listen(profileNotifierProvider, (_, __) {});
+      addTearDown(sub.close);
+
+      // Before the backend responds, no fake default goal (2000 ml) is shown.
+      final initial = container.read(profileNotifierProvider);
+      expect(initial.isLoaded, isFalse);
+      expect(initial.dailyGoalMl, 0);
+
+      // Wait for real backend profile response to settle.
+      await container.read(profileNotifierProvider.notifier).refreshProfile();
       final profile = container.read(profileNotifierProvider);
 
-      // Assert: Verify behavior - either loads from backend or fallback
-      // If authenticated: loads real data
-      // If not authenticated: uses fallback values
-      expect(profile.userName, isNotNull);
-      expect(profile.dailyGoalMl, greaterThan(0));
+      expect(profile.isLoaded, isTrue);
+      expect(profile.userName, 'minh_nguyen');
+      expect(profile.displayName, 'Nguyễn Minh');
+      expect(profile.dailyGoalMl, 2350);
+    });
 
-      // Verify daily goal is computed (not hardcoded 2000)
-      // Should be calculated_daily_goal_ml from backend or fallback
-      debugPrint(
-          'Profile loaded - User: ${profile.userName}, Goal: ${profile.dailyGoalMl}ml');
+    test('offline with only the small copy: name known, retry offered',
+        () async {
+      await HiveStorageService.instance.saveSetting('user_profile', {
+        'userName': 'minh_nguyen',
+        'selectedAvatar': 'lam_ha',
+        'dailyGoalMl': 2350,
+      });
+      final container = ProviderContainer(
+        overrides: [apiClientProvider.overrideWithValue(_FakeApi())],
+      );
+      addTearDown(container.dispose);
+      final sub = container.listen(profileNotifierProvider, (_, __) {});
+      addTearDown(sub.close);
 
-      // Cleanup
-      container.dispose();
+      await container.read(profileNotifierProvider.notifier).refreshProfile();
+      final profile = container.read(profileNotifierProvider);
+
+      expect(profile.userName, 'minh_nguyen');
+      expect(profile.isLoaded, isFalse);
+      // Without this the screens would show a skeleton for ever.
+      expect(profile.loadFailed, isTrue);
     });
 
     test('updateDailyGoal method removed - daily goal is computed only', () {
