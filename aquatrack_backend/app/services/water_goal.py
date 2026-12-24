@@ -135,6 +135,13 @@ def normalize_health_conditions(values: Optional[Iterable[object]]) -> Tuple[str
     return tuple(normalized)
 
 
+def needs_medical_advice(health_conditions: Optional[Iterable[object]]) -> bool:
+    """Kidney or heart disease: the amount to drink is the doctor's call."""
+    return bool(
+        MEDICAL_ADVICE_CONDITIONS & set(normalize_health_conditions(health_conditions))
+    )
+
+
 def _round_nearest_50_half_up(value: float) -> int:
     # Snap tiny IEEE-754 representation drift (e.g. 3624.9999999999995) before
     # half-up rounding so exact .5 multiples of 50 always round up.
@@ -168,17 +175,17 @@ def calculate_water_goal(
     """Calculate daily DRINKS target (ml) from body, activity, and health inputs."""
     is_male = _raw_id(gender) == "male"
     conditions = set(normalize_health_conditions(health_conditions))
-    needs_medical_advice = bool(conditions & MEDICAL_ADVICE_CONDITIONS)
+    follows_doctor = needs_medical_advice(health_conditions)
 
     base = _base_for_age_and_sex(age, is_male)
 
     # Kidney/heart disease (any age) and children (<14) use the plain EFSA base
     # with no personal adjustments and no 1500 ml adult floor.
-    if needs_medical_advice or age < EFSA_ADULT_MIN_AGE:
+    if follows_doctor or age < EFSA_ADULT_MIN_AGE:
         return WaterGoalResult(
             total_ml=base,
             breakdown=(BreakdownPart("base", base),),
-            needs_medical_advice=needs_medical_advice,
+            needs_medical_advice=follows_doctor,
         )
 
     act_key = normalize_activity_level(activity_level)

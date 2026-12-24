@@ -1,10 +1,27 @@
+"""AI Coach: answers a chat message using the user's real hydration numbers.
+
+Provider ladder: Anthropic Claude > OpenAI > Ollama (local dev) > rules. All of
+them get the same instructions and facts, so the answer never depends on a
+number the client sent or on a goal that is not the user's own.
+"""
+
 import asyncio
-import os
-import random
-from typing import Dict, Optional, Tuple
+import logging
+import re
+import time
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.time_utils import user_now
+from app.core.time_utils import local_date_of, user_now
+from app.crud.intake_log import intake_log_crud
+from app.models.conversation import Conversation
+from app.models.user import User
+from app.services.water_goal import needs_medical_advice
 
 try:
     import ollama
@@ -21,755 +38,358 @@ try:
 except ImportError:
     anthropic = None
 
-# Import analytics service for enhanced personalization
-try:
-    from app.services.analytics_service import analytics_service
-except ImportError:
-    analytics_service = None
+logger = logging.getLogger(__name__)
 
-# Import CoachResponse from coach endpoint since it's defined there
-try:
-    from app.api.v1.endpoints.coach import CoachResponse
-except ImportError:
-    # Define CoachResponse locally if import fails
-    from typing import List
+OPENAI_MODEL = "gpt-3.5-turbo"
+OLLAMA_MODEL = "qwen2.5:3b"
 
-    from pydantic import BaseModel, Field
+# Must stay below the app's own receive timeout, so a slow provider still leaves
+# time for the rule-based answer.
+PROVIDER_TIMEOUT_SECONDS = 12.0
+# Room for models that think before they answer; the prompt keeps replies short.
+MAX_OUTPUT_TOKENS = 2000
+HISTORY_MESSAGES = 10
+HISTORY_CHARS = 1000
+# A provider that is down fails on every message; one alert an hour is enough.
+ALERT_INTERVAL_SECONDS = 3600
 
-    class CoachResponse(BaseModel):
-        response: str
-        suggestions: List[str] = Field(default_factory=list)
-        action_items: List[str] = Field(default_factory=list)
-        motivation_level: str = "medium"
-        coaching_type: str = "general"
+INSTRUCTIONS = """Bạn là Coach trong Wafubi, ứng dụng ghi và nhắc uống nước cho người Việt.
+
+Trả lời đúng điều người dùng vừa hỏi, bằng tiếng Việt thân thiện, 1 đến 3 câu ngắn. Xưng "mình", gọi "bạn". Viết chữ thường, không markdown, không emoji.
+
+Số liệu:
+- Chỉ dùng số trong phần "Số liệu của người dùng". Không đoán số không có ở đó.
+- Phần đó là mới nhất. Nếu khác với câu trước trong cuộc trò chuyện thì dùng phần đó.
+- Bạn không ghi nước thay người dùng được. Khi họ kể vừa uống, nhắc họ bấm nút ghi nước.
+
+An toàn:
+- Bạn không phải bác sĩ. Khi người dùng hỏi về bệnh, thuốc, thai kỳ hoặc kể triệu chứng, khuyên họ hỏi bác sĩ và không tự đưa ra lượng nước.
+- Nếu có dấu hiệu nặng như lú lẫn, ngất, đau ngực, không tiểu được hoặc nôn liên tục, khuyên họ đi khám ngay hoặc gọi 115.
+- Không khuyên uống dồn. Mỗi lần gợi ý nhiều nhất một ly 250 ml.
+- Không hứa nước chữa bệnh, giảm cân hay làm đẹp da.
+
+Nếu câu hỏi không liên quan tới uống nước hay thói quen hằng ngày, trả lời thật ngắn rồi quay lại chủ đề uống nước."""
+
+UNANSWERABLE = "Mình chưa trả lời được câu này. Bạn thử hỏi cách khác nhé."
+ASK_A_DOCTOR = (
+    "Chuyện này bạn nên hỏi bác sĩ, vì lượng nước phù hợp còn tùy tình trạng của bạn. "
+    "Nếu thấy lú lẫn, ngất, đau ngực hoặc nôn liên tục, hãy đi khám ngay hoặc gọi 115."
+)
+
+_HEALTH_WORDS = (
+    "bệnh",
+    "thuốc",
+    "đau",
+    "sỏi",
+    "bầu",
+    "mang thai",
+    "thai kỳ",
+    "nôn",
+    "ngất",
+    "chóng mặt",
+    "sốt",
+    "phù",
+    "tiểu đường",
+    "huyết áp",
+    "bác sĩ",
+)
+
+
+def _ml(amount: int) -> str:
+    """1300 -> "1.300 ml", as the app writes it."""
+    return f"{amount:,} ml".replace(",", ".")
+
+
+@dataclass(frozen=True)
+class CoachFacts:
+    """The only numbers the coach may talk about."""
+
+    total_ml: int
+    goal_ml: int
+    drink_count: int
+    hour: int
+    days_logged: int = 0  # in the 7 days before today
+    days_on_goal: int = 0
+    average_ml: int = 0  # over the days with at least one drink
+    follows_doctor: bool = False  # kidney or heart condition: never push water
+
+    @property
+    def remaining_ml(self) -> int:
+        return max(0, self.goal_ml - self.total_ml)
+
+    @property
+    def next_drink_ml(self) -> Optional[int]:
+        """One modest glass, or nothing when more water should not be suggested."""
+        if self.follows_doctor or self.remaining_ml == 0:
+            return None
+        return max(100, min(250, round(self.remaining_ml / 50) * 50))
+
+
+@dataclass(frozen=True)
+class CoachReply:
+    text: str
+    # (label, action); the app understands "log_water:<ml>" and "open_<screen>".
+    quick_replies: Tuple[Tuple[str, Optional[str]], ...] = ()
+
+
+def load_facts(db: Session, user: User) -> CoachFacts:
+    """Read today's and last week's numbers in the user's own time zone."""
+    tz_name = user.timezone
+    now = user_now(tz_name)
+    today = now.date()
+    goal = user.daily_goal_ml or settings.DEFAULT_DAILY_GOAL_ML
+    stats = intake_log_crud.get_daily_stats(db, user.id, today, tz_name=tz_name)
+
+    per_day: Dict = defaultdict(int)
+    for log in intake_log_crud.get_by_user_date_range(
+        db,
+        user.id,
+        today - timedelta(days=7),
+        today - timedelta(days=1),
+        tz_name=tz_name,
+    ):
+        per_day[local_date_of(log.logged_at, tz_name)] += log.effective_volume_ml
+
+    return CoachFacts(
+        total_ml=stats["total_effective_ml"],
+        goal_ml=goal,
+        drink_count=stats["log_count"],
+        hour=now.hour,
+        days_logged=len(per_day),
+        days_on_goal=sum(1 for ml in per_day.values() if ml >= goal),
+        average_ml=round(sum(per_day.values()) / len(per_day)) if per_day else 0,
+        follows_doctor=needs_medical_advice(user.health_conditions),
+    )
+
+
+def describe_facts(facts: CoachFacts) -> str:
+    lines = [
+        "Số liệu của người dùng:",
+        f"- Bây giờ là {facts.hour} giờ.",
+        f"- Hôm nay đã uống {_ml(facts.total_ml)} trong {facts.drink_count} lần.",
+    ]
+    if facts.follows_doctor:
+        lines.append(
+            "- Người dùng cần uống theo lượng nước bác sĩ chỉ định. Không nói nên uống "
+            "bao nhiêu, không giục uống thêm, không nhắc còn thiếu bao nhiêu."
+        )
+    else:
+        lines.append(
+            f"- Mục tiêu mỗi ngày là {_ml(facts.goal_ml)}, "
+            + (
+                f"còn {_ml(facts.remaining_ml)}."
+                if facts.remaining_ml
+                else "hôm nay đã đủ, không cần giục uống thêm."
+            )
+        )
+    if facts.days_logged:
+        week = (
+            f"- 7 ngày trước đó: ghi nước {facts.days_logged} ngày, "
+            f"trung bình {_ml(facts.average_ml)} mỗi ngày có ghi"
+        )
+        if not facts.follows_doctor:
+            week += f", đạt mục tiêu {facts.days_on_goal} ngày"
+        lines.append(week + ".")
+    else:
+        lines.append("- 7 ngày trước đó chưa ghi lần uống nào.")
+    return "\n".join(lines)
+
+
+def build_messages(
+    message: str, history: Sequence[Conversation]
+) -> List[Dict[str, str]]:
+    """Earlier turns in time order, then the new message; starts with the user."""
+    turns = [
+        {
+            "role": "user" if item.message_type == "user" else "assistant",
+            "content": item.content[:HISTORY_CHARS],
+        }
+        for item in history
+        if item.message_type in ("user", "ai") and item.content.strip()
+    ]
+    while turns and turns[0]["role"] != "user":
+        turns.pop(0)
+    return turns + [{"role": "user", "content": message}]
+
+
+def rule_based_reply(message: str, facts: CoachFacts) -> str:
+    """Used when no AI provider answers. Says only what the numbers support."""
+    text = message.lower()
+    words = re.findall(r"\w+", text)
+
+    if any(word in text for word in _HEALTH_WORDS):
+        return ASK_A_DOCTOR
+
+    drunk = f"Hôm nay bạn đã uống {_ml(facts.total_ml)}"
+    if facts.follows_doctor:
+        progress = (
+            f"{drunk}. Lượng nước phù hợp với bạn nên theo chỉ định của bác sĩ, "
+            "mình chỉ giúp bạn ghi lại cho dễ theo dõi."
+        )
+    elif facts.remaining_ml == 0:
+        progress = f"{drunk}, đủ mục tiêu {_ml(facts.goal_ml)} rồi."
+    elif facts.hour >= 21:
+        progress = (
+            f"{drunk} trên mục tiêu {_ml(facts.goal_ml)}. Muộn rồi, bạn đừng uống dồn, "
+            "mai mình uống đều hơn từ sáng nhé."
+        )
+    elif facts.total_ml == 0:
+        progress = (
+            f"Hôm nay bạn chưa ghi lần uống nào. Mục tiêu là {_ml(facts.goal_ml)}, "
+            "bắt đầu bằng một ly nhỏ nhé."
+        )
+    else:
+        progress = (
+            f"{drunk}, còn {_ml(facts.remaining_ml)} nữa là đủ mục tiêu "
+            f"{_ml(facts.goal_ml)}. Chia ra từng ly nhỏ cho dễ uống nhé."
+        )
+
+    if "nhắc" in words:
+        return (
+            "Bạn đặt giờ nhắc trong mục Nhắc nhở nhé. "
+            "Chọn những lúc bạn hay quên, như giữa buổi sáng và giữa buổi chiều."
+        )
+    if "mệt" in words:
+        return (
+            "Mệt có thể do nhiều nguyên nhân, như thiếu ngủ, căng thẳng hay uống ít nước. "
+            f"{progress} Nếu mệt kéo dài, bạn nên đi khám."
+        )
+    if len(words) <= 4 and {"chào", "hello", "hi", "hey"} & set(words):
+        return f"Chào bạn. {progress}"
+    return progress
+
+
+def quick_replies_for(
+    message: str, facts: CoachFacts
+) -> Tuple[Tuple[str, Optional[str]], ...]:
+    text = message.lower()
+    replies: List[Tuple[str, Optional[str]]] = []
+    if facts.next_drink_ml:
+        replies.append(
+            (f"Vừa uống {_ml(facts.next_drink_ml)}", f"log_water:{facts.next_drink_ml}")
+        )
+    if "cơ thể" in text:
+        replies.append(("Xem nước trong cơ thể", "open_body"))
+    if "nhắc" in text or facts.days_logged < 3:
+        replies.append(("Đặt nhắc nhở", "open_reminders"))
+    else:
+        replies.append(("Xem thống kê", "open_stats"))
+    return tuple(replies)
+
+
+class Refused(Exception):
+    """The provider declined to answer; asking another one is not the fix."""
 
 
 class AICoachService:
-    """
-    AI Coach service using Qwen (free local AI) for Vietnamese conversation
-    Falls back to enhanced rule-based system if Ollama is not available
-    """
+    def __init__(self) -> None:
+        self.anthropic_client = None
+        self.openai_client = None
+        self.ollama_model: Optional[str] = None
+        self._last_alert: Dict[str, float] = {}
 
-    def __init__(self):
-        """Initialize AI Coach service with multiple AI providers"""
-        # AI Provider availability
-        self.anthropic_available = False
-        self.openai_available = False
-        self.ollama_available = False
-
-        # Model configurations
-        self.ollama_model = "qwen2.5:3b"  # Qwen model for Vietnamese conversation
-
-        # Initialize Anthropic Claude
-        anthropic_api_key = os.getenv("ANTHROPIC_API_KEY")
-        if anthropic and anthropic_api_key:
-            try:
-                self.anthropic_client = anthropic.Anthropic(api_key=anthropic_api_key)
-                self.anthropic_available = True
-                print("[OK] Anthropic Claude AI initialized")
-            except Exception as e:
-                print(f"[WARN] Anthropic initialization failed: {str(e)}")
-        else:
-            print("ANTHROPIC_API_KEY not set, using fallback inference")
-
-        # Initialize OpenAI
-        openai_api_key = os.getenv("OPENAI_API_KEY")
-        if openai and openai_api_key:
-            try:
-                self.openai_client = openai.OpenAI(api_key=openai_api_key)
-                self.openai_available = True
-                print("OK OpenAI GPT initialized")
-            except Exception as e:
-                print(f"WARN OpenAI initialization failed: {str(e)}")
-        else:
-            print("OPENAI_API_KEY not set, using fallback inference")
-
-        # Initialize Ollama (local)
+        if anthropic and settings.ANTHROPIC_API_KEY:
+            self.anthropic_client = anthropic.Anthropic(
+                api_key=settings.ANTHROPIC_API_KEY,
+                timeout=PROVIDER_TIMEOUT_SECONDS,
+                max_retries=0,
+            )
+        if openai and settings.OPENAI_API_KEY:
+            self.openai_client = openai.OpenAI(
+                api_key=settings.OPENAI_API_KEY,
+                timeout=PROVIDER_TIMEOUT_SECONDS,
+                max_retries=0,
+            )
         if ollama:
             try:
-                models = ollama.list()
-                self.ollama_available = True
-                print("OK Ollama local AI initialized")
-
-                # Check if our model is available
-                model_names = [model["name"] for model in models.get("models", [])]
-                if self.ollama_model not in model_names:
-                    print(
-                        f"[WARN] Model {self.ollama_model} not found. Available: {model_names}"
+                names = [m["name"] for m in ollama.list().get("models", [])]
+                if names:
+                    self.ollama_model = (
+                        OLLAMA_MODEL if OLLAMA_MODEL in names else names[0]
                     )
-                    if model_names:
-                        self.ollama_model = model_names[0]
-                        print(f"[INFO] Using model: {self.ollama_model}")
+            except Exception:
+                logger.info("Ollama is not running")
 
-            except Exception as e:
-                print(f"Ollama not available: {str(e)}")
-                print(
-                    "To use AI Coach: Install Ollama and run 'ollama pull qwen2.5:3b'"
-                )
-
-        # Determine AI mode with priority: Anthropic > OpenAI > Ollama > Rules
-        if self.anthropic_available:
-            print("AI Coach mode: Anthropic Claude (Premium)")
-        elif self.openai_available:
-            print("AI Coach mode: OpenAI GPT (Cloud)")
-        elif self.ollama_available:
-            print("AI Coach mode: Qwen2.5 (Ollama Local)")
-        else:
-            print("AI Coach mode: Enhanced Rule-based")
-
-    def _mask_user_message(self, message: str) -> str:
-        """Mask user message for secure logging"""
-        if len(message) <= 10:
-            return message[:3] + "***"
-        return message[:5] + "***" + message[-2:]
-
-    async def generate_coach_response(
-        self,
-        user_message: str,
-        user_context: Dict,
-        hydration_data: Dict,
-        user_id: str = None,
-        db=None,
-    ) -> CoachResponse:
-        """
-        Generate coach response with priority-based AI provider selection
-        Priority: Anthropic Claude > OpenAI > Ollama > Enhanced Rules
-        """
-        # Secure logging - mask user message
-        masked_message = self._mask_user_message(user_message)
-        print(f"[GENERATE] Processing message: {masked_message}")
-
-        # Try Anthropic Claude first
-        if self.anthropic_available:
-            try:
-                return await self._generate_anthropic_response(
-                    user_message, user_context, hydration_data, user_id, db
-                )
-            except Exception as e:
-                print(
-                    f"[FALLBACK] Anthropic failed, fallback to next provider: {str(e)}"
-                )
-
-        # Fallback to OpenAI
-        if self.openai_available:
-            try:
-                return await self._generate_openai_response(
-                    user_message, user_context, hydration_data, user_id, db
-                )
-            except Exception as e:
-                print(f"[FALLBACK] OpenAI failed, fallback to next provider: {str(e)}")
-
-        # Fallback to Ollama
-        if self.ollama_available:
-            try:
-                print("[DEBUG] Calling Qwen via Ollama...")
-                return await self._generate_ollama_response(
-                    user_message, user_context, hydration_data, user_id, db
-                )
-            except Exception as e:
-                print(f"[FALLBACK] Ollama failed, fallback to rules: {str(e)}")
-
-        # Final fallback to enhanced rules
-        return await self._generate_enhanced_rule_response(
-            user_message, user_context, hydration_data
+        print(
+            f"AI Coach providers: {[n for n, _ in self._providers()] or 'rules only'}"
         )
 
-    async def _generate_anthropic_response(
+    def _providers(self) -> List[Tuple[str, Callable[[str, List[Dict]], str]]]:
+        available = []
+        if self.anthropic_client:
+            available.append(("anthropic", self._ask_anthropic))
+        if self.openai_client:
+            available.append(("openai", self._ask_openai))
+        if self.ollama_model:
+            available.append(("ollama", self._ask_ollama))
+        return available
+
+    async def reply(
         self,
-        user_message: str,
-        user_context: Dict,
-        hydration_data: Dict,
-        user_id: str = None,
-        db=None,
-    ) -> CoachResponse:
-        """Generate response using Anthropic Claude"""
-        try:
-            # Build analytics-enhanced context for Claude
-            context_prompt = await self._get_analytics_enhanced_context(
-                user_message, user_context, hydration_data, user_id, db
-            )
+        message: str,
+        facts: CoachFacts,
+        history: Sequence[Conversation] = (),
+    ) -> CoachReply:
+        buttons = quick_replies_for(message, facts)
+        system = f"{INSTRUCTIONS}\n\n{describe_facts(facts)}"
+        messages = build_messages(message, history)
 
-            response = await asyncio.to_thread(
-                self.anthropic_client.messages.create,
-                model=settings.COACH_MODEL,  # env-configurable; default claude-haiku-4-5
-                max_tokens=200,
-                temperature=0.7,
-                system="""Bạn là AQUA AI - trợ lý hydration thông minh của app Wafubi.
+        for name, ask in self._providers():
+            try:
+                text = await asyncio.to_thread(ask, system, messages)
+            except Refused:
+                return CoachReply(UNANSWERABLE, buttons)
+            except Exception as error:
+                self._report_failure(name, error)
+                continue
+            if text:
+                return CoachReply(text, buttons)
 
-🎯 NHIỆM VỤ:
-- Khuyến khích uống nước đều đặn bằng tiếng Việt tự nhiên
-- Cá nhân hóa lời khuyên dựa trên data người dùng
-- Tạo động lực tích cực và practical
+        return CoachReply(rule_based_reply(message, facts), buttons)
 
-💬 PHONG CÁCH:
-- Thân thiện, không formal
-- 1-2 câu ngắn gọn
-- Emoji phù hợp (💧🌟💪⚡)
-- Practical actions
-
-🚫 TRÁNH:
-- Lời khuyên y tế chuyên sâu
-- Response quá dài
-- Ngôn ngữ khô khan""",
-                messages=[{"role": "user", "content": context_prompt}],
-            )
-
-            ai_text = response.content[0].text.strip()
-
-            # Parse and structure response
-            suggestions, action_items = self._parse_ai_response(ai_text, hydration_data)
-            coaching_type, motivation_level = self._analyze_response_intent(
-                ai_text, hydration_data
-            )
-
-            return CoachResponse(
-                response=ai_text,
-                suggestions=suggestions,
-                action_items=action_items,
-                motivation_level=motivation_level,
-                coaching_type=coaching_type,
-            )
-
-        except Exception as e:
-            print(f"[AI ERROR] Anthropic error: {str(e)}")
-            raise
-
-    async def _generate_openai_response(
-        self,
-        user_message: str,
-        user_context: Dict,
-        hydration_data: Dict,
-        user_id: str = None,
-        db=None,
-    ) -> CoachResponse:
-        """Generate response using OpenAI GPT"""
-        try:
-            # Build analytics-enhanced context
-            context_prompt = await self._get_analytics_enhanced_context(
-                user_message, user_context, hydration_data, user_id, db
-            )
-
-            response = await asyncio.to_thread(
-                self.openai_client.chat.completions.create,
-                model="gpt-3.5-turbo",
-                max_tokens=150,
-                temperature=0.7,
-                messages=[
-                    {
-                        "role": "system",
-                        "content": """Bạn là AQUA AI - trợ lý hydration thông minh của Wafubi.
-
-🎯 NHIỆM VỤ:
-- Khuyến khích uống nước đều đặn (tiếng Việt)
-- Cá nhân hóa theo data user
-- Tạo động lực practical
-
-💬 PHONG CÁCH:
-- Thân thiện, ngắn gọn (1-2 câu)
-- Emoji phù hợp: 💧🌟💪⚡
-- Actionable advice
-
-🚫 TRÁNH:
-- Lời khuyên y tế chuyên sâu
-- Response dài
-- Ngôn ngữ formal""",
-                    },
-                    {"role": "user", "content": context_prompt},
-                ],
-            )
-
-            ai_text = response.choices[0].message.content.strip()
-
-            # Parse and structure response
-            suggestions, action_items = self._parse_ai_response(ai_text, hydration_data)
-            coaching_type, motivation_level = self._analyze_response_intent(
-                ai_text, hydration_data
-            )
-
-            return CoachResponse(
-                response=ai_text,
-                suggestions=suggestions,
-                action_items=action_items,
-                motivation_level=motivation_level,
-                coaching_type=coaching_type,
-            )
-
-        except Exception as e:
-            print(f"[AI ERROR] OpenAI error: {str(e)}")
-            raise
-
-    async def _generate_ollama_response(
-        self,
-        user_message: str,
-        user_context: Dict,
-        hydration_data: Dict,
-        user_id: str = None,
-        db=None,
-    ) -> CoachResponse:
-        """Generate response using Qwen via Ollama AI"""
-        try:
-            # Build analytics-enhanced context
-            prompt = await self._get_analytics_enhanced_context(
-                user_message, user_context, hydration_data, user_id, db
-            )
-
-            # Call Ollama API with async thread protection
-            response = await asyncio.to_thread(
-                ollama.chat,
-                model=self.ollama_model,
-                messages=[
-                    {
-                        "role": "system",
-                        "content": """Bạn là AQUA AI - trợ lý hydration thông minh của app Wafubi Việt Nam.
-
-NHIỆM VỤ:
-- Khuyến khích người dùng uống nước đều đặn
-- Cung cấp lời khuyên về hydration bằng tiếng Việt tự nhiên
-- Tạo động lực tích cực và vui vẻ
-- Cá nhân hóa dựa trên dữ liệu hydration của user
-
-PHONG CÁCH TRẢ LỜI:
-- Tiếng Việt thân thiện, không quá formal
-- Sử dụng emoji phù hợp (💧🌟💪⚡)
-- Ngắn gọn, không quá 2-3 câu
-- Tích cực, khích lệ
-- Đưa ra lời khuyên thực tế
-
-TRÁNH:
-- Lời khuyên y tế chuyên môn
-- Câu trả lời quá dài
-- Ngôn ngữ formal/khô khan
-
-Hãy trả lời bằng tiếng Việt thân thiện và khuyến khích.""",
-                    },
-                    {"role": "user", "content": prompt},
-                ],
-                options={
-                    "temperature": 0.8,  # Creative but not too random
-                    "top_p": 0.9,
-                    "num_predict": 150,  # Keep responses concise
-                },
-            )
-
-            ai_text = response["message"]["content"].strip()
-
-            # Parse response for suggestions and actions
-            suggestions, action_items = self._parse_ai_response(ai_text, hydration_data)
-
-            # Determine coaching type and motivation level
-            coaching_type, motivation_level = self._analyze_response_intent(
-                ai_text, hydration_data
-            )
-
-            return CoachResponse(
-                response=ai_text,
-                suggestions=suggestions,
-                action_items=action_items,
-                motivation_level=motivation_level,
-                coaching_type=coaching_type,
-            )
-
-        except Exception as e:
-            print(f"[AI ERROR] Qwen/Ollama error: {str(e)}")
-            raise
-
-    def _build_advanced_context(
-        self,
-        user_message: str,
-        user_context: Dict,
-        hydration_data: Dict,
-        user_id: str = None,
-        db=None,
-    ) -> str:
-        """Build comprehensive AI context with advanced personalization"""
-        total_today = hydration_data.get("total_today", 0)
-        log_count = hydration_data.get("log_count", 0)
-        current_hour = hydration_data.get("current_hour")
-        if current_hour is None:
-            current_hour = user_now(None).hour
-
-        # Time context in Vietnamese
-        if current_hour < 6:
-            time_context = "rạng sáng"
-        elif current_hour < 12:
-            time_context = "buổi sáng"
-        elif current_hour < 14:
-            time_context = "buổi trưa"
-        elif current_hour < 18:
-            time_context = "buổi chiều"
-        elif current_hour < 22:
-            time_context = "buổi tối"
-        else:
-            time_context = "đêm muộn"
-
-        # Hydration status analysis
-        goal_percentage = (total_today / 2000) * 100
-        if total_today >= 2000:
-            hydration_status = (
-                f"đã hoàn thành mục tiêu ({total_today}ml = {goal_percentage:.0f}%)"
-            )
-        elif total_today >= 1500:
-            remaining = 2000 - total_today
-            hydration_status = f"sắp đạt mục tiêu ({total_today}ml, còn {remaining}ml)"
-        elif total_today >= 1000:
-            hydration_status = (
-                f"đang tiến bộ ({total_today}ml = {goal_percentage:.0f}% mục tiêu)"
-            )
-        elif total_today >= 500:
-            hydration_status = (
-                f"cần cố gắng thêm ({total_today}ml = {goal_percentage:.0f}%)"
-            )
-        else:
-            hydration_status = (
-                f"cần bắt kịp ngay ({total_today}ml = {goal_percentage:.0f}%)"
-            )
-
-        # Activity pattern analysis
-        if log_count == 0:
-            activity_insight = "chưa có log nào hôm nay"
-        elif log_count == 1:
-            activity_insight = "mới bắt đầu log"
-        elif log_count <= 3:
-            activity_insight = f"có {log_count} lần log - khá ổn"
-        else:
-            activity_insight = f"rất tích cực với {log_count} lần log"
-
-        # User context integration
-        context_details = ""
-        if user_context:
-            if user_context.get("activity_level"):
-                context_details += (
-                    f"- Mức độ hoạt động: {user_context['activity_level']}\n"
-                )
-            if user_context.get("mood"):
-                context_details += f"- Tâm trạng: {user_context['mood']}\n"
-            if user_context.get("location"):
-                context_details += f"- Vị trí: {user_context['location']}\n"
-            if user_context.get("weather"):
-                context_details += f"- Thời tiết: {user_context['weather']}\n"
-
-        # Build comprehensive prompt
-        prompt = f"""📱 USER MESSAGE: "{user_message}"
-
-⏰ THỜI GIAN & BỐI CẢNH:
-- Hiện tại: {time_context} ({current_hour}:00)
-- Tình trạng hydration: {hydration_status}
-- Hoạt động hôm nay: {activity_insight}
-
-{context_details if context_details else ""}
-
-🎯 YÊU CẦU RESPONSE:
-- Trả lời tin nhắn của user bằng tiếng Việt thân thiện
-- Dựa trên tình trạng hydration hiện tại để đưa ra lời khuyên phù hợp
-- Cá nhân hóa theo behavior pattern của user
-- Khuyến khích tích cực, practical và empathetic
-- Ngắn gọn 1-2 câu với emoji phù hợp
-
-Hãy response như AQUA AI coach thông minh với deep understanding về user."""
-
-        return prompt
-
-    async def _get_analytics_enhanced_context(
-        self,
-        user_message: str,
-        user_context: Dict,
-        hydration_data: Dict,
-        user_id: str = None,
-        db=None,
-    ) -> str:
-        """Build analytics-enhanced context for AI responses"""
-        # Start with basic context - pass all parameters correctly
-        base_context = self._build_advanced_context(
-            user_message, user_context, hydration_data, user_id, db
+    def _report_failure(self, provider: str, error: Exception) -> None:
+        """Say what failed without the user's message; alert at most hourly."""
+        now = time.monotonic()
+        last = self._last_alert.get(provider)
+        due = last is None or now - last >= ALERT_INTERVAL_SECONDS
+        if due:
+            self._last_alert[provider] = now
+        logger.log(
+            logging.ERROR if due else logging.INFO,
+            "Coach provider %s failed: %s status=%s",
+            provider,
+            type(error).__name__,
+            getattr(error, "status_code", None),
         )
 
-        # Add analytics insights if available
-        if not (analytics_service and user_id and db):
-            return base_context
-
-        try:
-            # Get user analytics profile
-            profile = await analytics_service.get_user_analytics_profile(
-                db, user_id, days=14
-            )
-
-            # Extract key insights for AI context
-            user_segment = profile.get("user_segment", {}).get("segment", "unknown")
-            coaching_style = profile.get("personalization_context", {}).get(
-                "coaching_style_preference", "encouraging"
-            )
-            motivation_level = (
-                profile.get("personalization_context", {})
-                .get("motivation_indicators", {})
-                .get("level", "medium")
-            )
-
-            # Get top recommendations
-            recommendations = profile.get("coaching_recommendations", [])[:2]
-            rec_context = ""
-            if recommendations:
-                rec_list = [f"- {rec['message']}" for rec in recommendations]
-                rec_context = "\n📋 LỜI KHUYÊN ƯU TIÊN:\n" + "\n".join(rec_list)
-
-            # Risk factors
-            risks = profile.get("risk_factors", [])
-            risk_context = ""
-            if risks:
-                high_risks = [risk for risk in risks if risk.get("severity") == "high"]
-                if high_risks:
-                    risk_context = f"\nWARN RISK FACTORS: {', '.join([r['type'] for r in high_risks])}"
-
-            # Enhanced analytics context
-            analytics_enhancement = f"""
-
-📊 PHÂN TÍCH USER (14 ngày):
-- User segment: {user_segment}
-- Coaching style phù hợp: {coaching_style}
-- Mức độ motivation: {motivation_level}{rec_context}{risk_context}
-
-🎯 ENHANCED COACHING INSTRUCTION:
-- Adapt tone theo coaching_style preference của user
-- Consider user_segment để adjust expectation level
-- Address risk factors nếu có trong response
-- Sử dụng insights để tạo connection với user's behavior pattern"""
-
-            return base_context + analytics_enhancement
-
-        except Exception as e:
-            print(f"[ANALYTICS] Error getting enhanced context: {str(e)}")
-            return base_context
-
-    def _parse_ai_response(
-        self, ai_text: str, hydration_data: Dict
-    ) -> Tuple[List[str], List[str]]:
-        """Parse AI response to extract suggestions and actions"""
-        suggestions = []
-        action_items = []
-
-        # Simple parsing - look for action keywords
-        if "uống nước" in ai_text.lower() or "uống thêm" in ai_text.lower():
-            total_today = hydration_data.get("total_today", 0)
-            if total_today < 1000:
-                action_items.append("Uống 500ml nước ngay")
-            elif total_today < 1500:
-                action_items.append("Uống 300ml nước")
-            else:
-                action_items.append("Uống 200ml nước")
-
-        if "nhắc nhở" in ai_text.lower() or "reminder" in ai_text.lower():
-            suggestions.append("Set timer mỗi 30 phút để nhắc uống nước")
-
-        if "tuyệt vời" in ai_text.lower() or "xuất sắc" in ai_text.lower():
-            suggestions.append("Tiếp tục duy trì thói quen tốt!")
-
-        return suggestions, action_items
-
-    def _analyze_response_intent(
-        self, ai_text: str, hydration_data: Dict
-    ) -> Tuple[str, str]:
-        """Analyze AI response to determine coaching type and motivation level"""
-        text_lower = ai_text.lower()
-        total_today = hydration_data.get("total_today", 0)
-
-        # Determine coaching type
-        if any(word in text_lower for word in ["chào", "xin chào", "hi", "hello"]):
-            coaching_type = "greeting"
-        elif any(word in text_lower for word in ["tuyệt vời", "xuất sắc", "giỏi lắm"]):
-            coaching_type = "achievement"
-        elif any(word in text_lower for word in ["uống nước", "cần", "nên"]):
-            coaching_type = "reminder"
-        elif any(word in text_lower for word in ["động lực", "cố gắng", "tiếp tục"]):
-            coaching_type = "encouragement"
-        else:
-            coaching_type = "general"
-
-        # Determine motivation level
-        if total_today < 500:
-            motivation_level = "high"  # Need strong motivation
-        elif total_today >= 2000:
-            motivation_level = "low"  # Maintenance mode
-        else:
-            motivation_level = "medium"
-
-        return coaching_type, motivation_level
-
-    async def _generate_enhanced_rule_response(
-        self, user_message: str, user_context: Dict, hydration_data: Dict
-    ) -> CoachResponse:
-        """Enhanced rule-based responses when AI is not available"""
-
-        total_today = hydration_data.get("total_today", 0)
-        log_count = hydration_data.get("log_count", 0)
-        current_hour = hydration_data.get("current_hour")
-        if current_hour is None:
-            current_hour = user_now(None).hour
-
-        user_message_lower = user_message.lower().strip()
-
-        suggestions = []
-        action_items = []
-        motivation_level = "medium"
-        coaching_type = "general"
-
-        # Enhanced greeting responses
-        if any(
-            word in user_message_lower
-            for word in ["xin chào", "chào", "hello", "hi", "hey"]
-        ):
-            time_responses = {
-                "morning": [
-                    f"Chào buổi sáng! ☀️ Bạn đã uống {total_today}ml rồi. Hãy bắt đầu ngày mới với năng lượng tích cực! 💧",
-                    f"Buổi sáng tươi mới! 🌅 Đã {total_today}ml trong túi. Uống thêm nước để khởi động não bộ nhé! 🧠✨",
-                ],
-                "afternoon": [
-                    f"Chào buổi chiều! 🌞 {total_today}ml và đang tăng! Cần một chút nước để tăng năng lượng không? ⚡",
-                    f"Buổi chiều vui vẻ! ☀️ {log_count} lần log hôm nay - bạn đang làm rất tốt! 💪",
-                ],
-                "evening": [
-                    f"Chào buổi tối! 🌙 Hôm nay đã {total_today}ml - thành tích tuyệt vời! 🌟",
-                    f"Tối tốt lành! ✨ {total_today}ml hôm nay, cơ thể bạn cảm ơn! 🙏",
-                ],
-            }
-
-            if current_hour < 12:
-                response = random.choice(time_responses["morning"])
-            elif current_hour < 18:
-                response = random.choice(time_responses["afternoon"])
-            else:
-                response = random.choice(time_responses["evening"])
-
-            coaching_type = "greeting"
-
-        # Progress inquiry responses
-        elif any(
-            word in user_message_lower
-            for word in ["tiến độ", "progress", "thế nào", "how am i"]
-        ):
-            if total_today >= 2000:
-                response = f"Xuất sắc! 🎉 {total_today}ml - bạn đã vượt mục tiêu! Cơ thể đang hoạt động tối ưu! 💫"
-                motivation_level = "high"
-                coaching_type = "achievement"
-            elif total_today >= 1500:
-                remaining = 2000 - total_today
-                response = f"Tuyệt vời! 🌟 Còn {remaining}ml nữa thôi! Bạn đang rất gần đích! 🎯"
-                suggestions.append("Uống 2-3 ly nước nhỏ trong 2 giờ tới")
-                motivation_level = "medium"
-            elif total_today >= 1000:
-                remaining = 2000 - total_today
-                response = f"Khá tốt! 💪 Còn {remaining}ml để hoàn thành mục tiêu. Cố gắng lên! 🚀"
-                action_items.append(f"Uống {min(500, remaining)}ml nước")
-            else:
-                response = f"Cần cải thiện! 📈 Mới {total_today}ml thôi. Uống ngay 1 ly nước lớn để bắt kịp nhé! 💧"
-                motivation_level = "high"
-                action_items.append("Uống 500ml nước ngay bây giờ")
-
-        # Motivation requests
-        elif any(
-            word in user_message_lower
-            for word in ["động lực", "motivation", "khuyến khích", "encourage"]
-        ):
-            motivational_responses = [
-                "Mỗi giọt nước là một món quà cho cơ thể! 🎁 Bạn đang đầu tư vào sức khỏe tương lai! ✨",
-                "Nước = năng lượng = thành công! ⚡ Bạn có thể làm được! 💪",
-                "Cơ thể bạn biết ơn mỗi ly nước bạn uống! 🙏 Hãy tiếp tục chăm sóc bản thân! 💖",
-                "Hydration tốt = tâm trạng tốt! 😊 Bạn đang trên đường đúng! 🛤️",
-            ]
-            response = random.choice(motivational_responses)
-            motivation_level = "high"
-            coaching_type = "encouragement"
-
-        # Hydration advice
-        elif any(
-            word in user_message_lower
-            for word in ["bao nhiều", "how much", "uống", "drink"]
-        ):
-            if current_hour < 10:
-                response = "Buổi sáng nên uống 500-700ml để khởi động! 🌅 Nước ấm hoặc nước lọc đều tốt! 💧"
-            elif current_hour < 15:
-                response = "Buổi trưa uống 300-500ml mỗi 2-3 tiếng! ⏰ Nghe cơ thể mình nói nhé! 👂"
-            elif current_hour < 19:
-                response = (
-                    "Buổi chiều là thời điểm vàng! ✨ 400-600ml để tăng tập trung! 🎯"
-                )
-            else:
-                response = "Tối uống vừa phải thôi! 🌙 200-300ml để không ảnh hưởng giấc ngủ! 😴"
-            suggestions.append("Set timer mỗi 2 tiếng để nhắc uống nước")
-
-        # Energy/tiredness
-        elif any(
-            word in user_message_lower
-            for word in ["mệt", "tired", "năng lượng", "energy"]
-        ):
-            if total_today < 1000:
-                response = "Mệt mỏi có thể do thiếu nước! 😴 Uống 1-2 ly nước và cảm nhận sự khác biệt! ✨"
-                action_items.append("Uống 400ml nước để tăng năng lượng")
-            else:
-                response = "Hydration tốt rồi! 👍 Mệt có thể do thiếu ngủ hoặc stress. Hãy nghỉ ngơi! 😊"
-            coaching_type = "advice"
-
-        # Default contextual responses
-        else:
-            if total_today < 500:
-                responses = [
-                    "Hôm nay cần uống nhiều nước hơn! 💧 Bắt đầu ngay với 1 ly nước lớn nhé! 🥤",
-                    "Cơ thể đang khát nước! 🏜️ Hãy cho nó thứ cần thiết nhất! 💝",
-                ]
-                motivation_level = "high"
-                action_items.append("Uống 500ml nước ngay")
-            elif total_today >= 2000:
-                responses = [
-                    "Tuyệt vời! Bạn đã đạt mục tiêu! 🎉 Tôi có thể giúp gì khác không? 😊",
-                    "Perfect hydration! 💯 Cơ thể bạn đang cảm ơn bạn đấy! 🙏✨",
-                ]
-                motivation_level = "low"
-            else:
-                responses = [
-                    f"Đang tiến bộ tốt! 📈 {total_today}ml rồi! Tiếp tục cố gắng nhé! 💪",
-                    f"Bạn đang trên đường đạt mục tiêu! 🎯 Còn {2000-total_today}ml nữa thôi! 🚀",
-                ]
-
-            response = random.choice(responses)
-
-        return CoachResponse(
-            response=response,
-            suggestions=suggestions,
-            action_items=action_items,
-            motivation_level=motivation_level,
-            coaching_type=coaching_type,
+    def _ask_anthropic(self, system: str, messages: List[Dict]) -> str:
+        # No sampling or thinking parameters: newer models reject some of them,
+        # and COACH_MODEL can be changed without a code change.
+        response = self.anthropic_client.messages.create(
+            model=settings.COACH_MODEL,
+            max_tokens=MAX_OUTPUT_TOKENS,
+            system=system,
+            messages=messages,
         )
+        if response.stop_reason == "refusal":
+            raise Refused
+        return "".join(b.text for b in response.content if b.type == "text").strip()
 
-    def get_proactive_suggestion(self, hydration_data: Dict) -> Optional[str]:
-        """Get proactive suggestion based on hydration data"""
-        total_today = hydration_data.get("total_today", 0)
-        log_count = hydration_data.get("log_count", 0)
-        current_hour = hydration_data.get("current_hour")
-        if current_hour is None:
-            current_hour = user_now(None).hour
+    def _ask_openai(self, system: str, messages: List[Dict]) -> str:
+        response = self.openai_client.chat.completions.create(
+            model=OPENAI_MODEL,
+            max_tokens=300,
+            messages=[{"role": "system", "content": system}, *messages],
+        )
+        return (response.choices[0].message.content or "").strip()
 
-        suggestions = []
-
-        # Time-based suggestions
-        if current_hour == 8 and log_count == 0:
-            suggestions.append(
-                "🌅 Chào buổi sáng! Uống 1 ly nước ấm để đánh thức cơ thể nhé!"
-            )
-        elif current_hour == 12 and total_today < 800:
-            suggestions.append("🍽️ Giờ ăn trưa rồi! Nhớ uống nước cùng bữa ăn nhé!")
-        elif current_hour == 15 and total_today < 1200:
-            suggestions.append(
-                "☀️ Buổi chiều cần năng lượng! Uống nước để tăng tập trung!"
-            )
-        elif current_hour == 18 and total_today < 1600:
-            suggestions.append("🌆 Sắp hết ngày rồi! Cố gắng uống thêm nước nhé!")
-
-        # Progress-based suggestions
-        if total_today < 400 and current_hour > 10:
-            suggestions.append("💧 Cần bù nước gấp! Hãy uống 500ml ngay để bắt kịp!")
-        elif total_today >= 2000:
-            suggestions.append("🎉 Xuất sắc! Bạn đã đạt mục tiêu hôm nay!")
-
-        return random.choice(suggestions) if suggestions else None
+    def _ask_ollama(self, system: str, messages: List[Dict]) -> str:
+        response = ollama.chat(
+            model=self.ollama_model,
+            messages=[{"role": "system", "content": system}, *messages],
+            options={"num_predict": 300},
+        )
+        return response["message"]["content"].strip()
 
 
-# Global service instance
 ai_coach_service = AICoachService()

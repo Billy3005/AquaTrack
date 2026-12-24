@@ -66,8 +66,8 @@ API sẽ chạy tại: http://localhost:8000
 
 ### AI Coach
 
-- `POST /api/v1/coach/chat` - Chat với AQUA AI
-- `GET /api/v1/coach/suggestions` - Daily suggestions
+- `POST /api/v1/coach/conversation/send` - Nhắn tin với Coach (lưu lịch sử)
+- `GET /api/v1/coach/conversation/history` - Lịch sử trò chuyện, trang 1 là mới nhất
 
 ### Levels & Achievements
 

@@ -164,11 +164,9 @@ class CRUDIntakeLog(CRUDBase[IntakeLog, IntakeLogCreate, IntakeLogUpdate]):
         user_id: str,
         date_from: date,
         date_to: date,
-        skip: int = 0,
-        limit: int = 100,
         tz_name: Optional[str] = None,
     ) -> List[IntakeLog]:
-        """Get intake logs for a user within an inclusive local date range"""
+        """Every drink in an inclusive local date range, newest first"""
         start_utc, end_utc = utc_bounds_for_local_range(date_from, date_to, tz_name)
         return (
             db.query(self.model)
@@ -180,8 +178,6 @@ class CRUDIntakeLog(CRUDBase[IntakeLog, IntakeLogCreate, IntakeLogUpdate]):
                 )
             )
             .order_by(self.model.logged_at.desc())
-            .offset(skip)
-            .limit(limit)
             .all()
         )
 
