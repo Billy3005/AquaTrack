@@ -15,7 +15,7 @@ from app.core.database import Base, get_db
 from app.core.security import get_current_user_id
 from app.crud.friend import friend_crud
 from app.main import app
-from app.models import DailySummary, ReminderLog, User
+from app.models import DailySummary, FriendRequest, ReminderLog, User
 
 
 @pytest.fixture
@@ -135,3 +135,74 @@ def test_social_stats_shape(client_and_db):
         "pending_requests",
     ):
         assert key in data
+
+
+def _add_user(session, uid, username):
+    session.add(
+        User(
+            id=uid,
+            email=f"{uid}@test.com",
+            hashed_password="x",
+            username=username,
+            timezone="Asia/Ho_Chi_Minh",
+        )
+    )
+    session.commit()
+
+
+def test_people_sharing_a_username_are_never_mixed_up(client_and_db):
+    client, session = client_and_db
+    _add_user(session, "first", "Aqua Warrior")
+    _add_user(session, "second", "Aqua Warrior")
+
+    resp = client.post("/api/v1/friends/request/", json={"user_id": "second"})
+    assert resp.status_code == 201
+    receivers = [r.receiver_id for r in session.query(FriendRequest).all()]
+    assert receivers == ["second"]
+
+    for uid in ("first", "second"):
+        friend_crud.create_friendship(session, user_id="user-1", friend_user_id=uid)
+
+    resp = client.post("/api/v1/friends/second/remind/", json={})
+    assert resp.status_code == 200
+    assert [r.friend_id for r in session.query(ReminderLog).all()] == ["second"]
+
+    assert client.delete("/api/v1/friends/second/").status_code == 200
+    left = client.get("/api/v1/friends/").json()["friends"]
+    assert [f["id"] for f in left] == ["first"]
+
+
+def test_friend_request_from_app_1_0_still_goes_by_username(client_and_db):
+    client, session = client_and_db
+    _add_user(session, "u2", "user2")
+    resp = client.post("/api/v1/friends/request/", json={"username": "user2"})
+    assert resp.status_code == 201
+    assert session.query(FriendRequest).one().receiver_id == "u2"
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ({"user_id": "nobody"}, 404),
+        ({"username": "nobody"}, 404),
+        ({"user_id": "user-1"}, 400),
+        ({}, 400),
+    ],
+)
+def test_bad_friend_requests_are_refused(client_and_db, body, status):
+    client, _ = client_and_db
+    assert client.post("/api/v1/friends/request/", json=body).status_code == status
+
+
+def test_search_and_suggestions_show_the_worn_frame(client_and_db):
+    client, session = client_and_db
+    _add_friend(session, "f1", "friend1")
+    _add_user(session, "u2", "user2")
+    friend_crud.create_friendship(session, user_id="f1", friend_user_id="u2")
+    session.get(User, "u2").frame_id = "koi"
+    session.commit()
+
+    found = client.get("/api/v1/friends/search/", params={"q": "user2"}).json()
+    suggested = client.get("/api/v1/friends/suggestions/").json()
+    assert [u["frame_id"] for u in found] == ["koi"]
+    assert [(u["id"], u["frame_id"]) for u in suggested] == [("u2", "koi")]

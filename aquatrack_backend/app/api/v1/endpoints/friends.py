@@ -27,6 +27,7 @@ from app.schemas.social import (
     FriendReminderRequest,
     FriendReminderResponse,
     FriendRequestResponse,
+    FriendRequestSend,
     FriendResponse,
     SuggestedUser,
     UserSearchResult,
@@ -55,26 +56,33 @@ def _require_user(db: Session, user_id: str):
     status_code=status.HTTP_201_CREATED,
 )
 async def send_friend_request(
-    request_data: dict,
+    body: FriendRequestSend,
     current_user_id: str = Depends(get_current_user_id),
     db: Session = Depends(get_db),
 ):
     """
-    Send a friend request to another user by username
+    Send a friend request
 
-    - **username**: Username of the user to send request to
+    - **user_id**: Who to send it to
+    - **username**: Fallback for app 1.0.x, which does not send user_id
     - **message**: Optional message to include with the request
     """
-    username = request_data.get("username")
-    message = request_data.get("message")
-
-    if not username:
+    if body.user_id:
+        receiver = user_crud.get(db, id=body.user_id)
+    elif body.username:
+        receiver = user_crud.get_by_username(db, username=body.username)
+    else:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Username is required"
+            status_code=status.HTTP_400_BAD_REQUEST, detail="user_id is required"
+        )
+    if receiver is None or not receiver.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy người dùng này.",
         )
 
     result = await social_service.send_friend_request(
-        db, sender_id=current_user_id, receiver_username=username, message=message
+        db, sender_id=current_user_id, receiver=receiver, message=body.message
     )
 
     if not result["success"]:
@@ -216,9 +224,6 @@ async def remove_friend_by_id(
     db: Session = Depends(get_db),
 ):
     """Remove a friend by friend ID (Flutter compatible)"""
-    # Get friend username from user ID
-    from app.crud.user import user_crud
-
     friend_user = user_crud.get(db, id=friend_id)
 
     if not friend_user:
@@ -227,26 +232,7 @@ async def remove_friend_by_id(
         )
 
     result = await social_service.remove_friend(
-        db, user_id=current_user_id, friend_username=friend_user.username
-    )
-
-    if not result["success"]:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=result["message"]
-        )
-
-    return result
-
-
-@router.delete("/", response_model=dict)
-async def remove_friend_by_username(
-    friend_username: str = Query(..., description="Username of friend to remove"),
-    current_user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
-):
-    """Remove a friend by username"""
-    result = await social_service.remove_friend(
-        db, user_id=current_user_id, friend_username=friend_username
+        db, user_id=current_user_id, friend=friend_user
     )
 
     if not result["success"]:
@@ -265,9 +251,6 @@ async def send_hydration_reminder(
     db: Session = Depends(get_db),
 ):
     """Send hydration reminder to a friend (Flutter compatible)"""
-    # Get friend username from user ID
-    from app.crud.user import user_crud
-
     friend_user = user_crud.get(db, id=friend_id)
 
     if not friend_user:
@@ -278,7 +261,7 @@ async def send_hydration_reminder(
     result = await social_service.send_hydration_reminder(
         db,
         sender_id=current_user_id,
-        friend_username=friend_user.username,
+        friend=friend_user,
         message=reminder_data.message,
     )
 

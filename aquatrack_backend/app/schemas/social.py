@@ -15,6 +15,13 @@ class FriendRequestBase(BaseModel):
     )
 
 
+class FriendRequestSend(FriendRequestBase):
+    """What the app sends: who to befriend, by id."""
+
+    user_id: Optional[str] = None
+    username: Optional[str] = None  # app 1.0.x only; names are not unique
+
+
 class FriendRequestCreate(FriendRequestBase):
     """Schema for creating a friend request"""
 
@@ -89,6 +96,7 @@ class UserSearchResult(BaseModel):
     username: str
     display_name: str
     avatar_url: Optional[str] = None
+    frame_id: Optional[str] = None
     hydration_level: float = 0.0
     daily_progress: float = 0.0
     current_streak: int = 0
@@ -112,6 +120,7 @@ class SuggestedUser(BaseModel):
     username: str
     display_name: str
     avatar_url: Optional[str] = None
+    frame_id: Optional[str] = None
     current_streak: int = 0
     mutual_friends: int = Field(0, description="Number of friends in common")
 

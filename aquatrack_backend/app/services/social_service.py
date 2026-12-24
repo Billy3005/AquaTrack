@@ -7,10 +7,15 @@ from app.crud.friend import friend_crud, friend_request_crud
 from app.crud.leaderboard import leaderboard_crud
 from app.crud.user import user_crud
 from app.models.friend_request import FriendRequest, FriendRequestStatus
+from app.models.user import User
 
 
 class SocialService:
-    """Service for social features and friend interactions"""
+    """Service for social features and friend interactions.
+
+    People are passed as User rows, never usernames: two accounts can share a
+    username, and looking one up by name can pick the wrong person.
+    """
 
     def __init__(self):
         """Initialize the social service"""
@@ -20,17 +25,15 @@ class SocialService:
         db: Session,
         *,
         sender_id: str,
-        receiver_username: str,
+        receiver: User,
         message: Optional[str] = None,
     ) -> Dict:
-        """Send a friend request by username"""
-        # Find receiver by username
-        receiver = user_crud.get_by_username(db, username=receiver_username)
-        if not receiver:
-            raise ValueError(f"User '{receiver_username}' not found")
-
+        """Send a friend request"""
         if receiver.id == sender_id:
-            raise ValueError("Cannot send friend request to yourself")
+            return {
+                "success": False,
+                "message": "Bạn không thể kết bạn với chính mình.",
+            }
 
         # Mutual-invite collision: if the receiver already has a pending request
         # to *us*, accept it instead of erroring — both clearly want to be friends.
@@ -113,30 +116,21 @@ class SocialService:
         except ValueError as e:
             return {"success": False, "message": str(e)}
 
-    async def remove_friend(
-        self, db: Session, *, user_id: str, friend_username: str
-    ) -> Dict:
-        """Remove a friend by username"""
-        # Find friend by username
-        friend_user = user_crud.get_by_username(db, username=friend_username)
-        if not friend_user:
-            raise ValueError(f"User '{friend_username}' not found")
-
+    async def remove_friend(self, db: Session, *, user_id: str, friend: User) -> Dict:
+        """Remove a friend"""
         # Check if they are friends
-        if not friend_crud.are_friends(
-            db, user_id=user_id, other_user_id=friend_user.id
-        ):
+        if not friend_crud.are_friends(db, user_id=user_id, other_user_id=friend.id):
             return {"success": False, "message": "You are not friends with this user"}
 
         # Remove friendship
         removed = friend_crud.remove_friendship(
-            db, user_id=user_id, friend_user_id=friend_user.id
+            db, user_id=user_id, friend_user_id=friend.id
         )
 
         if removed:
             return {
                 "success": True,
-                "message": f"Removed {friend_user.username} from friends",
+                "message": f"Removed {friend.username} from friends",
                 "removed_at": datetime.utcnow().isoformat(),
             }
         else:
@@ -227,19 +221,12 @@ class SocialService:
         db: Session,
         *,
         sender_id: str,
-        friend_username: str,
+        friend: User,
         message: Optional[str] = None,
     ) -> Dict:
         """Send hydration reminder to a friend"""
-        # Find friend by username
-        friend_user = user_crud.get_by_username(db, username=friend_username)
-        if not friend_user:
-            return {"success": False, "message": f"User '{friend_username}' not found"}
-
         # Check if they are friends
-        if not friend_crud.are_friends(
-            db, user_id=sender_id, other_user_id=friend_user.id
-        ):
+        if not friend_crud.are_friends(db, user_id=sender_id, other_user_id=friend.id):
             return {
                 "success": False,
                 "message": "You can only send reminders to friends",
@@ -280,7 +267,7 @@ class SocialService:
 
         # Per-pair cooldown: can't remind the *same* friend back-to-back, so the
         # "BẠN TÔI ƠI" ranking reflects a real relationship, not spam.
-        last = fvs.last_reminder_at(db, sender_id, friend_user.id)
+        last = fvs.last_reminder_at(db, sender_id, friend.id)
         if last is not None:
             last_aware = last if last.tzinfo else last.replace(tzinfo=timezone.utc)
             elapsed = datetime.now(timezone.utc) - last_aware
@@ -288,21 +275,21 @@ class SocialService:
                 mins = int((fvs.REMINDER_COOLDOWN - elapsed).total_seconds() // 60) + 1
                 return {
                     "success": False,
-                    "message": f"Đợi {mins} phút nữa mới nhắc {friend_user.username} được nhé!",
+                    "message": f"Đợi {mins} phút nữa mới nhắc {friend.username} được nhé!",
                 }
 
         # Persist a queryable reminder record so the "Hội Bạn Cùng Uống" quest
         # can count reminders per day (the push payload above is not queryable).
         from app.models import ReminderLog
 
-        db.add(ReminderLog(user_id=sender_id, friend_id=friend_user.id))
+        db.add(ReminderLog(user_id=sender_id, friend_id=friend.id))
         db.commit()
 
         # TODO: Replace with proper push notification service (FCM, APNS)
 
         return {
             "success": True,
-            "message": f"Hydration reminder sent to {friend_user.username}",
+            "message": f"Hydration reminder sent to {friend.username}",
             "reminder_sent_at": datetime.utcnow().isoformat(),
         }
 

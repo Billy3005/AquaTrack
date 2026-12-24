@@ -95,7 +95,7 @@ def test_send_reminder_blocked_past_daily_limit(db, user):
 
     result = asyncio.run(
         social_service.send_hydration_reminder(
-            db, sender_id=user.id, friend_username="friend1", message=None
+            db, sender_id=user.id, friend=friend, message=None
         )
     )
     assert result["success"] is False
@@ -109,7 +109,7 @@ def test_send_reminder_succeeds_under_limit(db, user):
 
     result = asyncio.run(
         social_service.send_hydration_reminder(
-            db, sender_id=user.id, friend_username="friend1", message=None
+            db, sender_id=user.id, friend=friend, message=None
         )
     )
     assert result["success"] is True
@@ -120,7 +120,7 @@ def test_send_reminder_succeeds_under_limit(db, user):
 
 
 def test_mutual_invite_auto_accepts(db, user):
-    make_user(db, "u2", "user2")
+    other = make_user(db, "u2", "user2")
     db.add(
         FriendRequest(
             id="req-1",
@@ -135,7 +135,7 @@ def test_mutual_invite_auto_accepts(db, user):
 
     result = asyncio.run(
         social_service.send_friend_request(
-            db, sender_id=user.id, receiver_username="user2", message=None
+            db, sender_id=user.id, receiver=other, message=None
         )
     )
     assert result["success"] is True
