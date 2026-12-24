@@ -53,7 +53,25 @@ class _RealScanCameraSession implements ScanCameraSession {
     if (_disposed || !_controller.value.isInitialized) {
       return const SizedBox.shrink();
     }
-    return CameraPreview(_controller);
+    final sensor = _controller.value.previewSize;
+    if (sensor == null) return CameraPreview(_controller);
+    // Fill the screen by cropping. Given the whole screen directly, the preview
+    // is stretched to its shape and every glass looks taller than it is.
+    return OrientationBuilder(
+      builder: (context, orientation) {
+        final upright = orientation == Orientation.portrait;
+        return ClipRect(
+          child: FittedBox(
+            fit: BoxFit.cover,
+            child: SizedBox(
+              width: upright ? sensor.shortestSide : sensor.longestSide,
+              height: upright ? sensor.longestSide : sensor.shortestSide,
+              child: CameraPreview(_controller),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -72,6 +90,14 @@ class _RealScanCameraSession implements ScanCameraSession {
     await _controller.dispose();
   }
 }
+
+/// The camera on the back of the phone. The list has no promised order, and on
+/// some phones the front one comes first.
+CameraDescription pickScanCamera(List<CameraDescription> cameras) =>
+    cameras.firstWhere(
+      (camera) => camera.lensDirection == CameraLensDirection.back,
+      orElse: () => cameras.first,
+    );
 
 /// Default production camera client backed by `package:camera`.
 class DefaultScanCameraClient implements ScanCameraClient {
@@ -93,7 +119,7 @@ class DefaultScanCameraClient implements ScanCameraClient {
       }
 
       final controller = CameraController(
-        cameras.first,
+        pickScanCamera(cameras),
         ResolutionPreset.high,
         enableAudio: false,
       );
