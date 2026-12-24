@@ -1,6 +1,10 @@
+import 'package:aquatrack_app/core/di/app_providers.dart';
+import 'package:aquatrack_app/core/storage/storage_service.dart';
 import 'package:aquatrack_app/features/onboarding/walkthrough_overlay.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// The walkthrough paints over the whole app and is dismissed by a first-time
 /// user who has no idea what it is. Two failure modes here are worse than
@@ -206,5 +210,87 @@ void main() {
     expect(finished[0], 1,
         reason: 'must self-close rather than leave an invisible overlay '
             'swallowing every tap on the app underneath');
+  });
+
+  group('first run', () {
+    /// A home that shows [alpha] at once and [beta] only once it has loaded.
+    Future<ValueNotifier<bool>> pumpLoadingHome(
+      WidgetTester tester, {
+      bool Function()? isWanted,
+    }) async {
+      final loaded = ValueNotifier(false);
+      addTearDown(loaded.dispose);
+      SharedPreferences.setMockInitialValues({});
+      final storage = StorageServiceImpl();
+      await storage.initialize();
+
+      late WidgetRef ref;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [storageServiceProvider.overrideWithValue(storage)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Consumer(
+                builder: (context, r, _) {
+                  ref = r;
+                  return ValueListenableBuilder(
+                    valueListenable: loaded,
+                    builder: (_, isLoaded, __) => Column(
+                      children: [
+                        SizedBox(key: alpha, width: 80, height: 40),
+                        if (isLoaded)
+                          SizedBox(key: beta, width: 80, height: 40),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      WalkthroughHost.maybeShow(
+        tester.element(find.byType(Scaffold)),
+        ref,
+        steps: twoSteps(),
+        isWanted: isWanted,
+      );
+      await tester.pump();
+      return loaded;
+    }
+
+    testWidgets('waits for Home to load, so no step is lost', (tester) async {
+      final loaded = await pumpLoadingHome(tester);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Bước một'), findsNothing);
+
+      loaded.value = true;
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.text('Bước một'), findsOneWidget);
+      expect(find.text('1/2'), findsOneWidget);
+
+      await tester.tap(find.text('Bỏ qua'));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('leaves it for next time if the user moved on or Home failed', (
+      tester,
+    ) async {
+      var onHome = true;
+      final loaded = await pumpLoadingHome(tester, isWanted: () => onHome);
+      onHome = false;
+      loaded.value = true;
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Bước một'), findsNothing);
+
+      await pumpLoadingHome(tester);
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(find.text('Bước một'), findsNothing);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool(WalkthroughHost.seenKey), isNull);
+    });
   });
 }

@@ -43,6 +43,7 @@ class QuickLogBar extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               AppButton.primary(
+                key: WalkthroughTargets.quickLog,
                 label: 'Ghi 250 ml',
                 icon: Icons.water_drop_rounded,
                 expand: true,
@@ -109,6 +110,7 @@ class QuickLogBar extends StatelessWidget {
               children: [
                 Expanded(
                   child: AppButton.primary(
+                    key: WalkthroughTargets.quickLog,
                     label: 'Ghi 250 ml',
                     icon: Icons.water_drop_rounded,
                     expand: true,

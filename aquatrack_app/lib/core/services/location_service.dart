@@ -3,7 +3,8 @@ import 'package:aquatrack_app/core/services/weather_repository.dart';
 
 /// Abstract location service interface
 abstract class LocationService {
-  /// Get current location from GPS
+  /// Current location, or null when it is not allowed or not available.
+  /// Never shows the permission dialog; see [requestPermission].
   Future<LocationData?> getCurrentLocation();
 
   /// Check if location permission is granted
@@ -22,8 +23,10 @@ class GeolocatorLocationService implements LocationService {
   // policy promises: the manifest only grants ACCESS_COARSE_LOCATION.
   static const LocationAccuracy _defaultAccuracy = LocationAccuracy.low;
 
-  // Default placeholder city name (reverse geocoding would be needed for actual city)
-  static const String _defaultCityName = 'Current Location';
+  // No reverse geocoding: the user's own place is shown as a temperature only.
+  static const String _ownPlaceName = '';
+
+  static const Duration _fixTimeout = Duration(seconds: 10);
 
   // Test simulation flags
   final bool simulatePermissionDenied;
@@ -58,33 +61,23 @@ class GeolocatorLocationService implements LocationService {
       }
 
       // Check permissions
-      LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-        if (permission == LocationPermission.denied) {
-          _lastPermission = permission;
-          return null;
-        }
-      }
-
-      if (permission == LocationPermission.deniedForever) {
-        _lastPermission = permission;
-        return null;
-      }
-
-      // Cache permission state
+      final permission = await Geolocator.checkPermission();
       _lastPermission = permission;
+      if (!_isPermissionGranted(permission)) return null;
 
-      // Get current position
-      Position position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: _defaultAccuracy,
-      );
+      // A recent fix is plenty for the weather, and a phone indoors may never
+      // get a new one.
+      final position = await Geolocator.getLastKnownPosition() ??
+          await Geolocator.getCurrentPosition(
+            desiredAccuracy: _defaultAccuracy,
+            timeLimit: _fixTimeout,
+          );
 
       // Convert to LocationData format
       return LocationData(
         latitude: position.latitude,
         longitude: position.longitude,
-        city: _defaultCityName,
+        city: _ownPlaceName,
       );
     } catch (e) {
       // Handle any errors gracefully

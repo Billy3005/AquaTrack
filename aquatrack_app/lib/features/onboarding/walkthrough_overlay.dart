@@ -49,13 +49,19 @@ class WalkthroughHost {
   /// of the shell must not stack two overlays).
   static bool _showing = false;
 
+  /// How long to wait for Home to finish loading before giving up until the
+  /// next launch.
+  static const int _maxChecks = 40;
+  static const Duration _checkEvery = Duration(milliseconds: 200);
+
   /// Not `const`: [WalkthroughTargets] holds GlobalKeys, which never are.
   static final List<WalkthroughStep> defaultSteps = [
     WalkthroughStep(
-      targetKey: WalkthroughTargets.water,
-      title: 'Theo dõi mực nước',
-      body: 'Mực nước dâng dần theo lượng bạn uống. Bấm "Ghi 250 ml" mỗi khi '
-          'uống xong một cốc.',
+      targetKey: WalkthroughTargets.quickLog,
+      title: 'Uống xong thì ghi lại',
+      body: 'Bấm "Ghi 250 ml" sau mỗi cốc. Mực nước sẽ dâng dần tới mục tiêu '
+          'của bạn.',
+      radius: 999,
     ),
     WalkthroughStep(
       targetKey: WalkthroughTargets.smartScan,
@@ -65,14 +71,15 @@ class WalkthroughHost {
     ),
     WalkthroughStep(
       targetKey: WalkthroughTargets.coach,
-      title: 'Hỏi AI Coach',
+      title: 'Hỏi Coach',
       body: 'Hỏi về thói quen uống nước. Coach trả lời dựa trên nhật ký của '
           'bạn.',
     ),
     WalkthroughStep(
       targetKey: WalkthroughTargets.missions,
       title: 'Làm nhiệm vụ',
-      body: 'Xong nhiệm vụ mỗi ngày để nhận XP và xu, lên cấp và mở avatar.',
+      body:
+          'Xong nhiệm vụ mỗi ngày để nhận XP và xu, lên cấp và mở ảnh đại diện.',
     ),
     WalkthroughStep(
       targetKey: WalkthroughTargets.friends,
@@ -94,6 +101,7 @@ class WalkthroughHost {
     BuildContext context,
     WidgetRef ref, {
     List<WalkthroughStep>? steps,
+    bool Function()? isWanted,
   }) async {
     if (_showing) return;
 
@@ -105,7 +113,19 @@ class WalkthroughHost {
       AppLogger.error(_tag, 'Could not read $seenKey, skipping walkthrough', e);
       return;
     }
-    if (alreadySeen || !context.mounted) return;
+    if (alreadySeen) return;
+
+    // Home shows a skeleton first. Starting then would silently drop the
+    // steps that point at Home's own buttons.
+    for (var check = 0;; check++) {
+      if (!context.mounted || !(isWanted?.call() ?? true)) return;
+      final ready = (steps ?? defaultSteps)
+          .every((step) => _rectOfTarget(step.targetKey) != null);
+      if (ready) break;
+      if (check >= _maxChecks) return;
+      await Future<void>.delayed(_checkEvery);
+    }
+    if (_showing || !context.mounted) return;
 
     show(
       context,
@@ -151,6 +171,13 @@ class WalkthroughHost {
   }
 }
 
+/// Where a target is on screen, or null while it is not laid out.
+Rect? _rectOfTarget(GlobalKey key) {
+  final box = key.currentContext?.findRenderObject();
+  if (box is! RenderBox || !box.hasSize) return null;
+  return box.localToGlobal(Offset.zero) & box.size;
+}
+
 class _WalkthroughView extends StatefulWidget {
   final List<WalkthroughStep> steps;
   final VoidCallback onClose;
@@ -173,22 +200,15 @@ class _WalkthroughViewState extends State<_WalkthroughView> {
     // Targets only have a RenderBox after the frame that mounted them.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final laidOut =
-          widget.steps.where((s) => _rectFor(s.targetKey) != null).toList();
+      final laidOut = widget.steps
+          .where((s) => _rectOfTarget(s.targetKey) != null)
+          .toList();
       if (laidOut.isEmpty) {
         widget.onClose();
         return;
       }
       setState(() => _steps = laidOut);
     });
-  }
-
-  Rect? _rectFor(GlobalKey key) {
-    final ctx = key.currentContext;
-    if (ctx == null) return null;
-    final box = ctx.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return null;
-    return box.localToGlobal(Offset.zero) & box.size;
   }
 
   void _next() {
@@ -212,10 +232,13 @@ class _WalkthroughViewState extends State<_WalkthroughView> {
 
     final step = _steps[_index];
     final screen = MediaQuery.sizeOf(context);
-    final target = _rectFor(step.targetKey);
+    final target = _rectOfTarget(step.targetKey);
     // A target can disappear mid-tour (orientation change); fall back to a
     // centred card with no cut-out instead of crashing.
-    final hole = target?.inflate(8);
+    // Kept inside the screen so the outline of an edge tab is not cut off.
+    final hole = target
+        ?.inflate(4)
+        .intersect((Offset.zero & screen).deflate(AppSpacing.xxs));
     final isLast = _index == _steps.length - 1;
 
     // The app behind the scrim cannot be tapped, so hide it from screen

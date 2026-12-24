@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/providers/user_stats_provider.dart';
@@ -141,6 +142,23 @@ class _HomeScreenRedesignState extends ConsumerState<HomeScreenRedesign>
     );
   }
 
+  Future<void> _useOwnLocationForWeather() async {
+    HapticFeedback.lightImpact();
+    final allowed = await ref.read(locationServiceProvider).requestPermission();
+    if (!mounted) return;
+    if (allowed) {
+      ref.invalidate(homeWeatherProvider);
+      return;
+    }
+    AppSnackBar.showInfo(
+      context,
+      'Đang xem thời tiết ${kDefaultLocation.city}. Bật quyền vị trí cho Wafubi để xem nơi bạn ở.',
+      actionLabel: 'Mở cài đặt',
+      onAction: Geolocator.openAppSettings,
+      duration: const Duration(seconds: 6),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<ConfirmedXpEvent?>(lastConfirmedXpEventProvider, (prev, next) {
@@ -253,6 +271,9 @@ class _HomeScreenRedesignState extends ConsumerState<HomeScreenRedesign>
                 weatherTempC: weatherTempC,
                 isHot: isHot,
                 isNight: isNight,
+                onTapWeather: weatherLocation == kDefaultLocation.city
+                    ? _useOwnLocationForWeather
+                    : null,
                 onTapLevel: () => context.go('/level'),
                 onTapCoins: () => context.push('/shop'),
               ),

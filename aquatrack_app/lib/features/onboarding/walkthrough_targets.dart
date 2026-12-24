@@ -8,7 +8,7 @@ import 'package:flutter/widgets.dart';
 class WalkthroughTargets {
   const WalkthroughTargets._();
 
-  static final water = GlobalKey(debugLabel: 'walkthrough.water');
+  static final quickLog = GlobalKey(debugLabel: 'walkthrough.quickLog');
   static final coach = GlobalKey(debugLabel: 'walkthrough.coach');
   static final missions = GlobalKey(debugLabel: 'walkthrough.missions');
   static final friends = GlobalKey(debugLabel: 'walkthrough.friends');

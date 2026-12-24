@@ -11,14 +11,20 @@ const LocationData kDefaultLocation = LocationData(
   city: 'TP.HCM',
 );
 
+final locationServiceProvider = Provider<LocationService>(
+  (ref) => GeolocatorLocationService(fallbackLocation: kDefaultLocation),
+);
+
 /// Current weather for the home screen. Resolves the device location (GPS via
 /// [GeolocatorLocationService], HCMC fallback) then queries Open-Meteo for the
 /// real temperature. Never throws — returns an `unavailable` [WeatherState] on
 /// failure so the UI can degrade gracefully.
+///
+/// Only uses the device location if the user already allowed it. The dialog is
+/// shown when they tap the temperature on Home, never on its own.
 final homeWeatherProvider = FutureProvider<WeatherState>((ref) async {
-  final locationService =
-      GeolocatorLocationService(fallbackLocation: kDefaultLocation);
   final location =
-      await locationService.getCurrentLocation() ?? kDefaultLocation;
+      await ref.watch(locationServiceProvider).getCurrentLocation() ??
+          kDefaultLocation;
   return OpenMeteoWeatherRepository().getCurrentWeather(location);
 });

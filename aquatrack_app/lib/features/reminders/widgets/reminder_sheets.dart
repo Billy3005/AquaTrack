@@ -198,6 +198,19 @@ class _SlotEditSheetState extends ConsumerState<SlotEditSheet> {
     }
   }
 
+  Future<void> _changeTime() async {
+    final picked = await _pickTime(
+      context,
+      TimeOfDay(hour: _hour, minute: _minute),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _hour = picked.hour;
+        _minute = picked.minute;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
@@ -220,25 +233,13 @@ class _SlotEditSheetState extends ConsumerState<SlotEditSheet> {
               label:
                   'Giờ nhắc $timeStr, ${timeOfDayLabel(_hour)}. Chạm để đổi giờ',
               excludeSemantics: true,
+              onTap: _submitting ? null : _changeTime,
               child: Material(
                 color: AppColors.background,
                 borderRadius: AppRadius.surfaceAll,
                 child: InkWell(
                   borderRadius: AppRadius.surfaceAll,
-                  onTap: _submitting
-                      ? null
-                      : () async {
-                          final picked = await _pickTime(
-                            context,
-                            TimeOfDay(hour: _hour, minute: _minute),
-                          );
-                          if (picked != null && mounted) {
-                            setState(() {
-                              _hour = picked.hour;
-                              _minute = picked.minute;
-                            });
-                          }
-                        },
+                  onTap: _submitting ? null : _changeTime,
                   child: Container(
                     width: double.infinity,
                     constraints: const BoxConstraints(
@@ -532,6 +533,7 @@ class _WindowField extends StatelessWidget {
       enabled: enabled,
       label: '$caption $time. Chạm để đổi giờ',
       excludeSemantics: true,
+      onTap: enabled ? onTap : null,
       child: Material(
         color: AppColors.background,
         borderRadius: AppRadius.surfaceAll,

@@ -50,6 +50,7 @@ class _CoinBadgeState extends State<CoinBadge> {
     return Semantics(
       button: true,
       excludeSemantics: true,
+      onTap: _handleTap,
       label: '${formatThousands(widget.amount)} xu, mở cửa hàng',
       child: ConstrainedBox(
         constraints: const BoxConstraints(
@@ -144,10 +145,12 @@ class _LargeCoinBadgeState extends State<LargeCoinBadge> {
   @override
   Widget build(BuildContext context) {
     final fullAmount = formatThousands(widget.amount);
+    final onTap = widget.onTap ?? () => context.push('/shop');
 
     return Semantics(
       button: true,
       excludeSemantics: true,
+      onTap: onTap,
       label:
           '${widget.subtitle ?? 'Số dư hiện có'}: $fullAmount xu, ${widget.actionLabel}',
       child: ConstrainedBox(
@@ -165,7 +168,7 @@ class _LargeCoinBadgeState extends State<LargeCoinBadge> {
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: widget.onTap ?? () => context.push('/shop'),
+            onTap: onTap,
             onFocusChange: (value) => setState(() => _focused = value),
             borderRadius: AppRadius.surfaceAll,
             focusColor: AppColors.cyanLight.withValues(alpha: 0.14),

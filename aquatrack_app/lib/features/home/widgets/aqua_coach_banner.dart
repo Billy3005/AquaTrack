@@ -25,7 +25,7 @@ class AquaCoachBanner extends StatelessWidget {
 
     return AppSurface(
       onTap: onTap,
-      semanticLabel: 'Coach: $message. Chạm để mở trò chuyện',
+      semanticLabel: 'Coach: $message Chạm để mở trò chuyện',
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
         vertical: AppSpacing.sm + 2,

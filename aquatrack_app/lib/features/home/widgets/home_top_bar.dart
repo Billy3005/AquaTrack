@@ -18,6 +18,7 @@ class HomeTopBar extends StatelessWidget {
   final double? weatherTempC;
   final bool isHot;
   final bool isNight;
+  final VoidCallback? onTapWeather;
   final VoidCallback onTapLevel;
   final VoidCallback onTapCoins;
 
@@ -31,6 +32,7 @@ class HomeTopBar extends StatelessWidget {
     this.weatherTempC,
     required this.isHot,
     required this.isNight,
+    this.onTapWeather,
     required this.onTapLevel,
     required this.onTapCoins,
   });
@@ -81,7 +83,8 @@ class HomeTopBar extends StatelessWidget {
               if (showWeather) ...[
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
-                  child: _InlineMetric(
+                  child: _WeatherMetric(
+                    onTap: onTapWeather,
                     icon: isHot
                         ? Icons.wb_sunny_rounded
                         : isNight
@@ -96,8 +99,10 @@ class HomeTopBar extends StatelessWidget {
                     labelColor: isHot
                         ? AppColors.streakOrange
                         : AppColors.textSecondary,
-                    semanticLabel:
-                        'Thời tiết ${weatherLocation ?? ''} ${weatherTempC!.round()} độ C',
+                    semanticLabel: weatherLocation != null &&
+                            weatherLocation!.isNotEmpty
+                        ? 'Thời tiết $weatherLocation ${weatherTempC!.round()} độ C'
+                        : 'Thời tiết ${weatherTempC!.round()} độ C',
                   ),
                 ),
               ],
@@ -131,6 +136,50 @@ class HomeTopBar extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Temperature. Tappable only while it shows the default city, to offer the
+/// user's own location instead.
+class _WeatherMetric extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final Color labelColor;
+  final String semanticLabel;
+  final VoidCallback? onTap;
+
+  const _WeatherMetric({
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    required this.labelColor,
+    required this.semanticLabel,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (onTap == null) {
+      return _InlineMetric(
+        icon: icon,
+        iconColor: iconColor,
+        label: label,
+        labelColor: labelColor,
+        semanticLabel: semanticLabel,
+      );
+    }
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: _TappableTopItem(
+        icon: icon,
+        iconColor: iconColor,
+        label: label,
+        labelColor: labelColor,
+        semanticLabel: '$semanticLabel. Chạm để xem thời tiết nơi bạn ở',
+        onTap: onTap!,
       ),
     );
   }
@@ -209,6 +258,7 @@ class _TappableTopItemState extends State<_TappableTopItem> {
       button: true,
       label: widget.semanticLabel,
       excludeSemantics: true,
+      onTap: widget.onTap,
       child: ConstrainedBox(
         constraints: const BoxConstraints(
           minHeight: AppSpacing.minTouchTarget,

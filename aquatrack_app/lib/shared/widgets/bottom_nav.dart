@@ -98,7 +98,7 @@ class _BottomNavigationWrapperState
 
   /// Parallel to [tabs] — the spotlight target for each tab.
   static final _tabKeys = [
-    WalkthroughTargets.water,
+    null,
     WalkthroughTargets.coach,
     WalkthroughTargets.missions,
     WalkthroughTargets.friends,
@@ -114,8 +114,14 @@ class _BottomNavigationWrapperState
     // top of a screen they navigated to themselves.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (GoRouterState.of(context).uri.path != '/') return;
-      WalkthroughHost.maybeShow(context, ref);
+      WalkthroughHost.maybeShow(
+        context,
+        ref,
+        // Still on Home with nothing opened on top of it.
+        isWanted: () =>
+            GoRouterState.of(context).uri.path == '/' &&
+            (ModalRoute.of(context)?.isCurrent ?? true),
+      );
     });
   }
 
@@ -350,6 +356,7 @@ class _NavItemState extends State<_NavItem> {
       selected: widget.isSelected,
       label: widget.label,
       excludeSemantics: true,
+      onTap: widget.onTap,
       child: ConstrainedBox(
         constraints: const BoxConstraints(
           minHeight: AppSpacing.minTouchTarget,

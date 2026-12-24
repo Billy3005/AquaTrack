@@ -589,6 +589,7 @@ class _NotificationsBellButtonState extends State<_NotificationsBellButton> {
     return Semantics(
       button: true,
       excludeSemantics: true,
+      onTap: widget.onTap,
       label: label,
       child: Stack(
         clipBehavior: Clip.none,

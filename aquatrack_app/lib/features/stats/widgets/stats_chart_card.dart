@@ -486,6 +486,7 @@ class _DayBarColumn extends StatelessWidget {
       selected: selected,
       label: semanticLabel,
       excludeSemantics: true,
+      onTap: onTap,
       child: InkWell(
         onTap: onTap,
         splashFactory: NoSplash.splashFactory,

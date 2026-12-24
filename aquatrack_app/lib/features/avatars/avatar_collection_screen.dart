@@ -454,6 +454,7 @@ class _AvatarGridTileState extends State<_AvatarGridTile> {
       button: true,
       selected: equipped,
       excludeSemantics: true,
+      onTap: widget.onTap,
       label: semanticText,
       child: Material(
         color: bg,
