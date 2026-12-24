@@ -682,7 +682,8 @@ void main() {
       final outbox = container.read(outboxItemsProvider);
       expect(outbox, hasLength(1));
       expect(outbox.first.status, OutboxItemStatus.refused);
-      expect(outbox.first.errorMessage, contains('5000'));
+      expect(outbox.first.errorMessage, isNot(contains('volume_ml')));
+      expect(outbox.first.errorMessage, contains('Không thể lưu'));
 
       // Refused item must NOT count toward displayed water total.
       expect(container.read(homeNotifierProvider).value!.totalEffectiveMl, 0);
@@ -842,9 +843,12 @@ void main() {
         cacheBoxName: cacheBox,
       );
       await container2.read(homeNotifierProvider.future);
-      expect(container2.read(homeIsOfflineProvider), isTrue);
+      // Instant cached display (1200 + 250 = 1450) before server responds.
       expect(
           container2.read(homeNotifierProvider).value!.totalEffectiveMl, 1450);
+      // Background refresh fails -> offline flag turns true.
+      await _settleMicrotasks();
+      expect(container2.read(homeIsOfflineProvider), isTrue);
       container2.dispose();
 
       // 3. Restart STILL OFFLINE the NEXT DAY (yesterday's cache only!) ->

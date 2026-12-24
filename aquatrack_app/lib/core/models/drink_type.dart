@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../hydration/drink_volume.dart';
+
 /// Drink type with hydration coefficient and UI properties.
 /// Regular tea and coffee match water (Killer et al. 2014, PLoS ONE; Maughan
 /// et al. 2016, AJCN); juice (0.90) and smoothie (0.85) approximate water
@@ -26,8 +28,9 @@ enum DrinkType {
     );
   }
 
-  /// Calculate effective amount with hydration coefficient
+  /// Calculate effective amount with hydration coefficient (matches backend
+  /// truncation `int(volume * factor)`).
   int getEffectiveAmount(int originalAmount) {
-    return (originalAmount * hydrationCoeff).round();
+    return calculateEffectiveVolumeMl(originalAmount, id);
   }
 }

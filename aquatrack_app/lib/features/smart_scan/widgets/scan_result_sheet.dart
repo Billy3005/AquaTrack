@@ -1,23 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-import '../../../core/constants/app_constants.dart';
+import '../../../core/hydration/drink_volume.dart';
+import '../../../core/models/drink_type.dart';
 import '../../../core/models/vision_result.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../shared/widgets/ui/ui.dart';
+import '../../home/widgets/home_formatters.dart';
 
-/// Inline result panel anchored at the bottom of the Smart Scan screen
-/// (camera + "đã nhận diện" overlay stay visible above it), matching the
-/// camera.jsx design: drink header with AI confidence + rescan, a two-tile
-/// stats grid (estimate + hydration value), an effective-contribution callout,
-/// an inline amount stepper ("Sửa lượng"), and a direct "Log" action.
+/// Bottom-anchored Smart Scan result panel ("Mực nước").
 ///
-/// The shown ml is the PHYSICAL volume; the hydration coefficient is applied
-/// once downstream at the log step. [onLog] receives the (possibly edited) ml.
+/// Shows the detected drink type (editable, because the guess can be wrong),
+/// physical volume with stepper + direct numeric entry (50..5000 ml), a plain
+/// effective-water line only when it differs (juice/smoothie), a calm notice
+/// when confidence < 60% (no bare percentage, no "AI ·"), and two clear
+/// actions: "Chụp lại" and "Ghi X ml" (no fake "+20 XP" promise).
 class ScanResultPanel extends StatefulWidget {
   final VisionResult result;
   final bool isLogging;
   final VoidCallback onRescan;
-  final void Function(int volumeMl) onLog;
+  final void Function(int volumeMl, String liquidType) onLog;
 
   const ScanResultPanel({
     super.key,
@@ -33,234 +37,164 @@ class ScanResultPanel extends StatefulWidget {
 
 class _ScanResultPanelState extends State<ScanResultPanel> {
   static const int _step = 50;
-  static const int _minMl = 50;
-  static const int _maxMl = 2000;
+  static const double _lowConfidenceThreshold = 0.60;
 
   late int _ml;
-  bool _editing = false;
+  late String _liquidType;
 
   @override
   void initState() {
     super.initState();
-    _ml = widget.result.estimatedVolumeMl.clamp(_minMl, _maxMl);
+    _ml = widget.result.estimatedVolumeMl
+        .clamp(kMinDrinkVolumeMl, kMaxDrinkVolumeMl);
+    _liquidType = DrinkType.fromId(widget.result.liquidType).id;
   }
 
-  double get _coeff =>
-      AppConstants.hydrationCoeff[widget.result.liquidType]?.toDouble() ?? 1.0;
+  @override
+  void didUpdateWidget(ScanResultPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.result != widget.result) {
+      _ml = widget.result.estimatedVolumeMl
+          .clamp(kMinDrinkVolumeMl, kMaxDrinkVolumeMl);
+      _liquidType = DrinkType.fromId(widget.result.liquidType).id;
+    }
+  }
 
-  int get _hydrationPercent => (_coeff * 100).round();
+  int get _effectiveMl => calculateEffectiveVolumeMl(_ml, _liquidType);
 
-  int get _effectiveMl => (_ml * _coeff).round();
+  bool get _isLowConfidence =>
+      widget.result.confidence < _lowConfidenceThreshold;
 
-  int get _confidencePercent => (widget.result.confidence * 100).round();
+  DrinkType get _selectedDrink => DrinkType.fromId(_liquidType);
 
   void _bump(int delta) {
-    setState(() => _ml = (_ml + delta).clamp(_minMl, _maxMl));
+    HapticFeedback.lightImpact();
+    setState(() {
+      _ml = (_ml + delta).clamp(kMinDrinkVolumeMl, kMaxDrinkVolumeMl);
+    });
   }
 
-  String get _liquidName {
-    const nameMap = {
-      'water': 'Nước lọc',
-      'tea': 'Trà',
-      'coffee': 'Cà phê',
-      'juice': 'Nước trái cây',
-      'smoothie': 'Sinh tố',
-    };
-    return nameMap[widget.result.liquidType] ?? widget.result.liquidType;
-  }
-
-  IconData get _liquidIcon {
-    const iconMap = {
-      'water': Icons.water_drop,
-      'tea': Icons.emoji_food_beverage,
-      'coffee': Icons.coffee,
-      'juice': Icons.local_bar,
-      'smoothie': Icons.blender,
-    };
-    return iconMap[widget.result.liquidType] ?? Icons.local_drink;
-  }
-
-  Color get _hydrationColor {
-    if (_hydrationPercent >= 90) return const Color(0xFF86EFAC);
-    if (_hydrationPercent >= 70) return const Color(0xFF7DD3FC);
-    return const Color(0xFFFCD34D);
-  }
-
-  Color get _hydrationBarColor {
-    if (_hydrationPercent >= 90) return AppColors.success;
-    if (_hydrationPercent >= 70) return AppColors.cyanAccent;
-    return const Color(0xFFF59E0B);
+  void _openAmountEditor() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.overlay,
+      builder: (_) => _ScanAmountEditorSheet(
+        initialMl: _ml,
+        onConfirm: (value) => setState(() => _ml = value),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final formattedMl = HomeFormatters.formatMl(_ml);
+    final formattedEffective = HomeFormatters.formatMl(_effectiveMl);
+    final showEffectiveLine = _effectiveMl != _ml;
+
     return Container(
       decoration: const BoxDecoration(
-        color: Color(0xFF0B1120),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        border: Border(top: BorderSide(color: Color(0x2E38BDF8))),
+        color: AppColors.surface,
+        borderRadius: AppRadius.sheetTop,
+        border: Border(
+          top: BorderSide(color: AppColors.borderColor, width: 1),
+        ),
       ),
       child: SafeArea(
         top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.sm,
+            AppSpacing.lg,
+            AppSpacing.lg,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Header: icon + name + AI confidence + rescan
+              Center(
+                child: ExcludeSemantics(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: const BoxDecoration(
+                      color: AppColors.disabled,
+                      borderRadius: AppRadius.pill,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+
+              // Header: drink name + container hint (if provided)
               Row(
                 children: [
                   Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: AppColors.cyanAccent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
+                    width: 40,
+                    height: 40,
+                    decoration: const BoxDecoration(
+                      color: AppColors.surfaceLight,
+                      shape: BoxShape.circle,
                     ),
-                    child: Icon(_liquidIcon,
-                        color: AppColors.cyanAccent, size: 24),
+                    child: Icon(
+                      _selectedDrink.icon,
+                      color: AppColors.cyanLight,
+                      size: 20,
+                    ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          _liquidName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.headlineMedium.copyWith(
-                            color: Colors.white,
-                            fontSize: 17,
+                          _selectedDrink.displayName,
+                          style: AppTextStyles.headlineSmall,
+                          softWrap: true,
+                        ),
+                        if (widget.result.containerLabel.trim().isNotEmpty)
+                          Text(
+                            widget.result.containerLabel,
+                            style: AppTextStyles.labelSmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Row(
-                          children: [
-                            const Icon(Icons.auto_awesome,
-                                color: AppColors.cyanAccent, size: 12),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                'AI · $_confidencePercent% chắc chắn',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyles.labelMedium.copyWith(
-                                  color: AppColors.textBright,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
                       ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: widget.isLogging ? null : widget.onRescan,
-                    style: TextButton.styleFrom(
-                      backgroundColor: Colors.white.withValues(alpha: 0.06),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                    child: Text(
-                      'Quét lại',
-                      style: AppTextStyles.labelMedium.copyWith(
-                        color: AppColors.textPrimary,
-                      ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
 
-              // Stats grid — IntrinsicHeight bounds the Row's height so the
-              // CrossAxisAlignment.stretch tiles don't inherit the Column's
-              // unbounded vertical constraints (which crashed in debug and
-              // ballooned the panel in release, pushing the buttons off-screen).
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                  Expanded(
-                    child: _StatTile(
-                      label: 'Lượng ước tính',
-                      child: _editing ? _buildStepper() : _buildMlDisplay(),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _StatTile(
-                      label: 'Hydration value',
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '$_hydrationPercent%',
-                            style: AppTextStyles.displaySmall.copyWith(
-                              color: _hydrationColor,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 24,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(999),
-                            child: LinearProgressIndicator(
-                              value: _hydrationPercent / 100,
-                              minHeight: 4,
-                              backgroundColor:
-                                  Colors.white.withValues(alpha: 0.06),
-                              valueColor:
-                                  AlwaysStoppedAnimation(_hydrationBarColor),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  ],
-                ),
-              ),
-
-              // Effective contribution callout (only when not pure water)
-              if (_hydrationPercent < 90) ...[
-                const SizedBox(height: 14),
+              if (_isLowConfidence) ...[
+                const SizedBox(height: AppSpacing.sm),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: AppSpacing.xs,
+                  ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF59E0B).withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(12),
+                    color: AppColors.surfaceLight,
+                    borderRadius: AppRadius.surfaceAll,
                     border: Border.all(
-                      color: const Color(0xFFF59E0B).withValues(alpha: 0.3),
+                      color: AppColors.warning.withValues(alpha: 0.45),
                     ),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.thermostat,
-                          color: Color(0xFFF59E0B), size: 16),
-                      const SizedBox(width: 8),
+                      const Icon(
+                        Icons.info_outline_rounded,
+                        color: AppColors.warning,
+                        size: 18,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
                       Expanded(
-                        child: RichText(
-                          text: TextSpan(
-                            style: AppTextStyles.bodyMedium.copyWith(
-                              color: const Color(0xFFFED7AA),
-                              height: 1.4,
-                            ),
-                            children: [
-                              const TextSpan(text: 'Đóng góp thực tế: '),
-                              TextSpan(
-                                text: '+$_effectiveMl ml',
-                                style:
-                                    const TextStyle(fontWeight: FontWeight.bold),
-                              ),
-                              const TextSpan(
-                                  text: ' sau khi áp hệ số hydration'),
-                            ],
+                        child: Text(
+                          'Chưa chắc lắm, bạn xem lại lượng nước nhé',
+                          style: AppTextStyles.labelMedium.copyWith(
+                            color: AppColors.textPrimary,
                           ),
                         ),
                       ),
@@ -269,83 +203,129 @@ class _ScanResultPanelState extends State<ScanResultPanel> {
                 ),
               ],
 
-              const SizedBox(height: 18),
+              const SizedBox(height: AppSpacing.md),
 
-              // Actions
+              // Amount editor: [-] tappable amount [+]
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.sm,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: AppRadius.surfaceAll,
+                  border: Border.all(color: AppColors.borderColor),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    _ScanStepButton(
+                      icon: Icons.remove_rounded,
+                      semanticLabel: 'Giảm $_step mililit',
+                      enabled: !widget.isLogging && _ml > kMinDrinkVolumeMl,
+                      onTap: () => _bump(-_step),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        label: '$_ml mililit. Chạm để sửa số.',
+                        child: InkWell(
+                          onTap: widget.isLogging ? null : _openAmountEditor,
+                          borderRadius: AppRadius.surfaceAll,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minHeight: AppSpacing.minTouchTarget,
+                            ),
+                            child: Center(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.baseline,
+                                textBaseline: TextBaseline.alphabetic,
+                                children: [
+                                  Flexible(
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        '$formattedMl ml',
+                                        maxLines: 1,
+                                        style: AppTextStyles.displaySmall,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.xxs),
+                                  const Icon(
+                                    Icons.edit_outlined,
+                                    size: 16,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    _ScanStepButton(
+                      icon: Icons.add_rounded,
+                      semanticLabel: 'Tăng $_step mililit',
+                      enabled: !widget.isLogging && _ml < kMaxDrinkVolumeMl,
+                      onTap: () => _bump(_step),
+                    ),
+                  ],
+                ),
+              ),
+
+              if (showEffectiveLine) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'Tính là $formattedEffective ml nước',
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.cyanLight,
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: AppSpacing.md),
+
+              // Editable drink type pills
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  for (final type in DrinkType.values)
+                    AppPillChoice(
+                      label: type.displayName,
+                      selected: _liquidType == type.id,
+                      onTap: widget.isLogging
+                          ? () {}
+                          : () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _liquidType = type.id);
+                            },
+                    ),
+                ],
+              ),
+
+              const SizedBox(height: AppSpacing.md),
+
+              // Actions: Chụp lại + Ghi X ml
               Row(
                 children: [
-                  OutlinedButton(
-                    onPressed: widget.isLogging
-                        ? null
-                        : () => setState(() => _editing = !_editing),
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide(
-                          color: _editing
-                              ? AppColors.cyanAccent
-                              : Colors.white.withValues(alpha: 0.12)),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 18, vertical: 14),
-                    ),
-                    child: Text(
-                      _editing ? 'Xong' : 'Sửa lượng',
-                      style: AppTextStyles.labelLarge.copyWith(
-                        color: _editing
-                            ? AppColors.cyanAccent
-                            : AppColors.textPrimary,
-                      ),
-                    ),
+                  AppButton.secondary(
+                    label: 'Chụp lại',
+                    onPressed: widget.isLogging ? null : widget.onRescan,
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: AppSpacing.sm),
                   Expanded(
-                    child: ElevatedButton(
-                      onPressed:
-                          widget.isLogging ? null : () => widget.onLog(_ml),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF0EA5E9),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      child: widget.isLogging
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                valueColor:
-                                    AlwaysStoppedAnimation<Color>(Colors.white),
-                              ),
-                            )
-                          : Row(
-                              mainAxisSize: MainAxisSize.min,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    'Log thức uống này',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTextStyles.labelLarge.copyWith(
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.2),
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Text(
-                                    '+20 XP',
-                                    style: AppTextStyles.labelMedium.copyWith(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                    child: AppButton.primary(
+                      label: 'Ghi $formattedMl ml',
+                      expand: true,
+                      isLoading: widget.isLogging,
+                      onPressed: widget.isLogging
+                          ? null
+                          : () => widget.onLog(_ml, _liquidType),
                     ),
                   ),
                 ],
@@ -356,103 +336,133 @@ class _ScanResultPanelState extends State<ScanResultPanel> {
       ),
     );
   }
+}
 
-  /// Read-only ml number (default view).
-  Widget _buildMlDisplay() {
-    return RichText(
-      text: TextSpan(
-        children: [
-          TextSpan(
-            text: '$_ml',
-            style: AppTextStyles.displaySmall.copyWith(
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-              fontSize: 24,
-            ),
-          ),
-          TextSpan(
-            text: ' ml',
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+class _ScanStepButton extends StatelessWidget {
+  final IconData icon;
+  final String semanticLabel;
+  final bool enabled;
+  final VoidCallback onTap;
 
-  /// Inline +/- stepper shown after tapping "Sửa lượng".
-  Widget _buildStepper() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        _stepBtn(Icons.remove, () => _bump(-_step)),
-        Flexible(
-          child: FittedBox(
-            child: Text(
-              '$_ml',
-              style: AppTextStyles.displaySmall.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-                fontSize: 22,
-              ),
+  const _ScanStepButton({
+    required this.icon,
+    required this.semanticLabel,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: semanticLabel,
+      child: Material(
+        color: enabled ? AppColors.surfaceLight : AppColors.surface,
+        shape: CircleBorder(
+          side: BorderSide(
+            color: enabled ? AppColors.borderColor : AppColors.disabled,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: enabled ? onTap : null,
+          customBorder: const CircleBorder(),
+          child: SizedBox(
+            width: AppSpacing.minTouchTarget,
+            height: AppSpacing.minTouchTarget,
+            child: Icon(
+              icon,
+              size: 22,
+              color: enabled ? AppColors.textPrimary : AppColors.disabled,
             ),
           ),
         ),
-        _stepBtn(Icons.add, () => _bump(_step)),
-      ],
-    );
-  }
-
-  Widget _stepBtn(IconData icon, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
-      child: Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          color: AppColors.cyanAccent.withValues(alpha: 0.15),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(icon, color: AppColors.cyanAccent, size: 18),
       ),
     );
   }
 }
 
-/// Small stat card used in the result grid.
-class _StatTile extends StatelessWidget {
-  final String label;
-  final Widget child;
+class _ScanAmountEditorSheet extends StatefulWidget {
+  final int initialMl;
+  final ValueChanged<int> onConfirm;
 
-  const _StatTile({required this.label, required this.child});
+  const _ScanAmountEditorSheet({
+    required this.initialMl,
+    required this.onConfirm,
+  });
+
+  @override
+  State<_ScanAmountEditorSheet> createState() => _ScanAmountEditorSheetState();
+}
+
+class _ScanAmountEditorSheetState extends State<_ScanAmountEditorSheet> {
+  late final TextEditingController _controller;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: '${widget.initialMl}');
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final parsed = int.tryParse(_controller.text.trim());
+    if (parsed == null ||
+        parsed < kMinDrinkVolumeMl ||
+        parsed > kMaxDrinkVolumeMl) {
+      setState(() {
+        _error =
+            'Nhập số từ $kMinDrinkVolumeMl đến ${HomeFormatters.formatMl(kMaxDrinkVolumeMl)} ml.';
+      });
+      return;
+    }
+    widget.onConfirm(parsed);
+    Navigator.of(context).pop();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E293B),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.04)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label.toUpperCase(),
-            style: AppTextStyles.labelMedium.copyWith(
-              color: AppColors.textSecondary,
-              fontSize: 10,
-              letterSpacing: 0.8,
-              fontWeight: FontWeight.w600,
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: AppBottomSheetScaffold(
+        title: 'Sửa lượng nước',
+        subtitle:
+            'Từ $kMinDrinkVolumeMl đến ${HomeFormatters.formatMl(kMaxDrinkVolumeMl)} ml.',
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              style: AppTextStyles.headlineSmall.copyWith(
+                fontFeatures: AppTextStyles.tabularFigures,
+              ),
+              decoration: InputDecoration(
+                suffixText: 'ml',
+                suffixStyle: AppTextStyles.bodyMedium,
+                errorText: _error,
+              ),
+              onSubmitted: (_) => _submit(),
             ),
-          ),
-          const SizedBox(height: 6),
-          child,
-        ],
+            const SizedBox(height: AppSpacing.md),
+            AppButton.primary(
+              label: 'Xong',
+              expand: true,
+              onPressed: _submit,
+            ),
+          ],
+        ),
       ),
     );
   }

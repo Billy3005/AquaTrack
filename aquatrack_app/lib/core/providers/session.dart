@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/coach/providers/coach_chat_provider.dart';
-import '../../features/coach/providers/coach_provider.dart';
 import '../../features/friends/providers/friends_provider.dart';
 import '../../features/friends/providers/notifications_provider.dart';
 import '../../features/home/providers/home_provider.dart';
@@ -35,6 +34,5 @@ void resetUserSession(WidgetRef ref) {
   ref.invalidate(notificationsProvider);
   // Stats, coach history
   ref.invalidate(statsNotifierProvider);
-  ref.invalidate(coachNotifierProvider);
   ref.invalidate(coachChatNotifierProvider);
 }

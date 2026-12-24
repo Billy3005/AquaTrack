@@ -110,7 +110,7 @@ void main() {
           (Match m) => '${m[1]}.',
         );
 
-    expect(find.textContaining('${formattedTotal}ml'), findsOneWidget);
+    expect(find.textContaining('$formattedTotal ml'), findsOneWidget);
     expect(find.textContaining('1 lít trong 1 giờ'), findsOneWidget);
     expect(find.textContaining('bệnh thận hoặc tim mạch'), findsOneWidget);
     expect(

@@ -186,6 +186,10 @@ class WaterlineHero extends StatefulWidget {
   /// surface ripple from the drop.
   final int logRippleTrigger;
   final bool showXpGain;
+
+  /// Real server-confirmed XP earned for the last drink; when `<= 0` the pill
+  /// stays hidden so we never promise XP after the 200 XP daily cap.
+  final int? xpGainAmount;
   final VoidCallback onTapFormula;
 
   const WaterlineHero({
@@ -196,6 +200,7 @@ class WaterlineHero extends StatefulWidget {
     required this.isNight,
     required this.logRippleTrigger,
     required this.showXpGain,
+    this.xpGainAmount,
     required this.onTapFormula,
   });
 
@@ -514,7 +519,8 @@ class _WaterlineHeroState extends State<WaterlineHero>
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (widget.showXpGain) ...[
+                      if (widget.showXpGain &&
+                          (widget.xpGainAmount ?? 0) > 0) ...[
                         Semantics(
                           liveRegion: true,
                           child: Container(
@@ -532,7 +538,7 @@ class _WaterlineHeroState extends State<WaterlineHero>
                               ),
                             ),
                             child: Text(
-                              '+20 XP',
+                              '+${widget.xpGainAmount} XP',
                               style: AppTextStyles.labelSmall.copyWith(
                                 color: AppColors.xpPurpleLight,
                                 fontWeight: FontWeight.w700,

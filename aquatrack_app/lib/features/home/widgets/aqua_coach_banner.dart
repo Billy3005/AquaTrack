@@ -25,7 +25,7 @@ class AquaCoachBanner extends StatelessWidget {
 
     return AppSurface(
       onTap: onTap,
-      semanticLabel: 'Aqua AI: $message. Chạm để mở trò chuyện',
+      semanticLabel: 'Coach: $message. Chạm để mở trò chuyện',
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
         vertical: AppSpacing.sm + 2,
@@ -55,7 +55,7 @@ class AquaCoachBanner extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Aqua AI',
+                  'Coach',
                   style: AppTextStyles.labelSmall.copyWith(
                     color: isHot ? AppColors.streakOrange : AppColors.cyanLight,
                     fontWeight: FontWeight.w600,

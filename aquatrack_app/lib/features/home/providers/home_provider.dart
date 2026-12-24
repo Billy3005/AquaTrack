@@ -7,17 +7,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../../core/constants/app_constants.dart';
+import '../../../core/hydration/drink_volume.dart';
 import '../../../core/models/intake_log.dart' as core_models;
 import '../../../core/network/api_client.dart';
 import '../../../core/providers/user_stats_provider.dart';
 import '../../../core/repositories/intake_repository.dart';
 import '../../../core/storage/confirmed_summary_cache.dart';
 import '../../../core/storage/intake_outbox.dart';
+import '../../../core/storage/secure_storage.dart';
 import '../../../core/sync/stats_sync_repository.dart';
 import '../../../core/utils/home_state.dart';
 import '../../../features/auth/presentation/providers/auth_providers.dart';
 import '../../../shared/models/daily_summary.dart';
+import '../../../shared/utils/friendly_error.dart';
 import '../../level/providers/level_data_provider.dart';
 import '../../level/providers/level_provider.dart';
 
@@ -36,6 +38,25 @@ final intakeOutboxStoreProvider = Provider<IntakeOutboxStore>((ref) {
 /// Injectable confirmed-only daily summary cache (scoped by userId + dateKey).
 final confirmedSummaryCacheProvider = Provider<ConfirmedSummaryCache>((ref) {
   return HiveConfirmedSummaryCache();
+});
+
+/// Injectable check for whether session tokens are still stored locally.
+///
+/// Used when `POST /intake/` returns HTTP 401: if token refresh failed for
+/// transient network reasons, the tokens remain stored so the 401 is treated as
+/// temporary rather than forcing a "Cần đăng nhập lại" sign-out state.
+final hasStoredSessionTokensProvider = Provider<Future<bool> Function()>((ref) {
+  return () async {
+    try {
+      final storage = SecureStorageImpl();
+      final refresh = await storage.getRefreshToken();
+      if (refresh != null && refresh.isNotEmpty) return true;
+      final access = await storage.getAccessToken();
+      return access != null && access.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  };
 });
 
 /// Injectable wall clock for deterministic midnight / backoff tests.
@@ -77,8 +98,8 @@ class ConfirmedXpEvent {
   });
 }
 
-/// Outcome returned when a screen (Log Drink, Smart Scan) submits a drink via
-/// the outbox.
+/// Outcome returned when a screen (Log Drink, Smart Scan, Coach) submits a
+/// drink via the outbox.
 enum DrinkLogResultStatus { confirmed, queuedOffline, refused }
 
 class DrinkLogOutcome {
@@ -111,8 +132,8 @@ enum IntakeSyncStatus {
   /// unsaved row.
   failed,
 
-  /// Permanently refused by the server (4xx other than 401/429). Does NOT count
-  /// toward today's water level and offers a "Xoá" action.
+  /// Permanently refused by the server (4xx other than 401/408/429). Does NOT
+  /// count toward today's water level and offers a "Xoá" action.
   refused,
 }
 
@@ -162,6 +183,13 @@ final outboxItemsProvider = Provider<List<OutboxDrinkItem>>((ref) {
   return ref.read(homeNotifierProvider.notifier).outboxItems;
 });
 
+/// Unsent or refused outbox items from earlier calendar days (not today), so
+/// Home can surface them in a quiet line and bottom sheet.
+final earlierDaysOutboxProvider = Provider<List<OutboxDrinkItem>>((ref) {
+  ref.watch(homeNotifierProvider);
+  return ref.read(homeNotifierProvider.notifier).earlierDaysOutbox;
+});
+
 /// Today's intake logs for the home "Hôm nay" list.
 ///
 /// Built from the exact same single source of truth as [HomeNotifier]:
@@ -192,11 +220,14 @@ StatsSyncRepository? statsSyncRepositoryNullable(Ref ref) {
 @riverpod
 class HomeNotifier extends _$HomeNotifier {
   static const Uuid _uuid = Uuid();
+  static const Duration _recentClockWindow = Duration(seconds: 60);
+  static const Duration defaultAttemptTimeout = Duration(seconds: 3);
 
   StatsSyncRepository? _statsSyncRepository;
   String? _activeUserId;
   int _buildGeneration = 0;
   bool _isDraining = false;
+  int _drainingBuildGen = -1;
   bool _drainAgainRequested = false;
   bool _disposed = false;
   int _xpEventSeq = 0;
@@ -221,6 +252,17 @@ class HomeNotifier extends _$HomeNotifier {
       List<OutboxDrinkItem>.unmodifiable(_outboxItems);
   bool get isOffline => _isOffline;
   ConfirmedXpEvent? get lastConfirmedXpEvent => _lastConfirmedXpEvent;
+
+  /// Outbox items from calendar days earlier than today (waiting, sending, or
+  /// refused), sorted newest-first for the Home sheet.
+  List<OutboxDrinkItem> get earlierDaysOutbox {
+    final todayKey = _todayDateKey();
+    final items = _outboxItems
+        .where((item) => item.localDateKey != todayKey)
+        .toList()
+      ..sort((a, b) => b.loggedAt.compareTo(a.loggedAt));
+    return List<OutboxDrinkItem>.unmodifiable(items);
+  }
 
   DateTime _now() => ref.read(homeNowProvider)();
 
@@ -300,7 +342,7 @@ class HomeNotifier extends _$HomeNotifier {
           break;
         case OutboxItemStatus.refused:
           status = IntakeSyncStatus.refused;
-          message = item.errorMessage ?? 'Máy chủ từ chối mục này';
+          message = item.errorMessage ?? 'Không thể lưu lần uống này.';
           break;
       }
 
@@ -366,41 +408,84 @@ class HomeNotifier extends _$HomeNotifier {
     final userId = _resolveUserId(ref.read(authStateProvider))!;
     _activeUserId = userId;
 
-    // Watch user stats refresh counter for auto-refresh when stats change.
-    ref.watch(userStatsRefreshProvider);
-
+    // Do NOT watch userStatsRefreshProvider here: _setupProviderListeners
+    // already listens to userStatsProvider for goal/streak/level updates.
+    // Watching userStatsRefreshProvider caused resume to rebuild HomeNotifier
+    // right after refresh() and double-fetch every endpoint.
     _statsSyncRepository = ref.read(statsSyncRepositoryNullableProvider);
 
     // 1. Load this user's persistent outbox (never touches any other user's).
     final outboxStore = ref.read(intakeOutboxStoreProvider);
-    var userOutbox = await outboxStore.loadForUser(userId);
+    final rawOutbox = await outboxStore.loadForUser(userId);
     if (_isStale(buildGen, userId)) {
       return _emptySummary();
     }
 
-    // Signing in / starting authenticated clears any prior waitingForSignIn
-    // flag for THIS user so their queued drinks resume automatically.
-    final resumedOutbox = <OutboxDrinkItem>[];
-    for (final item in userOutbox) {
-      if (item.status == OutboxItemStatus.pending && item.waitingForSignIn) {
-        final cleared = item.copyWith(
+    // Normalize any interrupted `sending` items back to `pending` (e.g. after a
+    // rebuild or restart), and clear any prior waitingForSignIn flag for THIS
+    // user on sign-in so queued drinks resume cleanly.
+    final normalizedOutbox = <OutboxDrinkItem>[];
+    for (final item in rawOutbox) {
+      if (item.status == OutboxItemStatus.sending ||
+          (item.status == OutboxItemStatus.pending && item.waitingForSignIn)) {
+        final ready = item.copyWith(
+          status: OutboxItemStatus.pending,
           waitingForSignIn: false,
           clearNextRetryAt: true,
           clearErrorMessage: true,
         );
-        await outboxStore.put(cleared);
-        resumedOutbox.add(cleared);
+        await outboxStore.put(ready);
+        normalizedOutbox.add(ready);
       } else {
-        resumedOutbox.add(item);
+        normalizedOutbox.add(item);
       }
     }
     if (_isStale(buildGen, userId)) {
       return _emptySummary();
     }
-    _outboxItems = resumedOutbox;
+    _outboxItems = normalizedOutbox;
 
-    // 2. Load confirmed summary from server, or fall back to TODAY's confirmed
-    //    cache (never yesterday's!) when offline.
+    final todayKey = _todayDateKey();
+    ConfirmedDaySnapshot? todayCache;
+    try {
+      todayCache =
+          await ref.read(confirmedSummaryCacheProvider).load(userId, todayKey);
+    } catch (cacheErr) {
+      debugPrint('HomeProvider: Confirmed cache unavailable: $cacheErr');
+    }
+    if (_isStale(buildGen, userId)) {
+      return _emptySummary();
+    }
+
+    final hasLocalDataForToday = todayCache != null ||
+        _outboxItems.any((item) => item.localDateKey == todayKey);
+
+    if (hasLocalDataForToday) {
+      // Show what we already have immediately (today's confirmed cache +
+      // queued drinks) without blocking on a 15 s server timeout, then refresh
+      // and drain in the background.
+      _confirmedSnapshot = todayCache;
+      _isOffline = false;
+      final displayed = _computeCurrentDisplayedSummary();
+
+      _setupProviderListeners(buildGen, userId);
+      _setupConnectivityListener(buildGen, userId);
+      _triggerBackgroundSync();
+
+      Future.microtask(() async {
+        if (_isStale(buildGen, userId)) return;
+        if (_outboxItems.any((i) => i.status == OutboxItemStatus.pending)) {
+          await drainOutbox(force: true);
+        }
+        if (_isStale(buildGen, userId)) return;
+        await _reloadConfirmedFromServer(userId, buildGen);
+      });
+
+      return displayed;
+    }
+
+    // Cold start with no local data for today: fetch from server first,
+    // falling back to 0 + offline state on network error.
     await _loadConfirmedInitial(userId, buildGen);
     if (_isStale(buildGen, userId)) {
       return _emptySummary();
@@ -412,8 +497,6 @@ class HomeNotifier extends _$HomeNotifier {
     _setupConnectivityListener(buildGen, userId);
     _triggerBackgroundSync();
 
-    // 3. Kick off background FIFO drain for any persisted pending drinks
-    //    (scheduled after build() returns so state is ready).
     if (_outboxItems.any((item) => item.status == OutboxItemStatus.pending)) {
       Future.microtask(() {
         if (!_isStale(buildGen, userId)) {
@@ -433,6 +516,12 @@ class HomeNotifier extends _$HomeNotifier {
     _locallyConfirmedToday = const <String, core_models.IntakeLog>{};
     _outboxItems = const <OutboxDrinkItem>[];
     _isOffline = false;
+    // Reset drain state for the new build generation so an interrupted send
+    // from a prior build never blocks the new generation from draining.
+    _isDraining = false;
+    _drainingBuildGen = -1;
+    _drainAgainRequested = false;
+    _refreshInFlight = null;
     _retryTimer?.cancel();
     _retryTimer = null;
     _connectivitySub?.cancel();
@@ -642,27 +731,26 @@ class HomeNotifier extends _$HomeNotifier {
   /// Unified drink logging entry point used by quick log, Log Drink screen,
   /// Smart Scan, and Coach quick actions.
   ///
-  /// Assigns a UUID `client_log_id`, writes the item to the persistent
-  /// user-scoped Hive outbox BEFORE any network request, updates the displayed
+  /// Writes the item to the persistent user-scoped Hive outbox FIRST (before
+  /// awaiting initial server load or any network call), updates the displayed
   /// total from the single source of truth, and triggers the single-flight FIFO
-  /// sender.
+  /// sender. When [awaitFirstAttempt] is true, waits at most [attemptTimeout]
+  /// (default 3 seconds) before returning [DrinkLogResultStatus.queuedOffline].
   Future<DrinkLogOutcome> logDrink({
     required int volumeMl,
     String liquidType = 'water',
     String source = 'quick_log',
     bool awaitFirstAttempt = false,
+    Duration attemptTimeout = defaultAttemptTimeout,
   }) async {
-    await future;
-    final userId = _activeUserId;
-    final buildGen = _buildGeneration;
+    final userId = _resolveUserId(ref.read(authStateProvider));
     if (userId == null) {
       throw StateError('Cannot log drink while signed out');
     }
 
     final now = _now();
     final clientLogId = _uuid.v4();
-    final coeff = AppConstants.hydrationCoeff[liquidType] ?? 1.0;
-    final effectiveVolumeMl = (volumeMl * coeff).round();
+    final effectiveVolumeMl = calculateEffectiveVolumeMl(volumeMl, liquidType);
 
     final item = OutboxDrinkItem(
       clientLogId: clientLogId,
@@ -677,17 +765,15 @@ class HomeNotifier extends _$HomeNotifier {
       status: OutboxItemStatus.pending,
     );
 
-    // Persist to Hive outbox BEFORE sending any HTTP request.
+    // Save FIRST: persist to the outbox before anything that can wait (such as
+    // initial server load), so an immediate app kill never loses the drink.
     await ref.read(intakeOutboxStoreProvider).put(item);
-    if (_isStale(buildGen, userId)) {
+    if (_disposed) {
       return DrinkLogOutcome(
         status: DrinkLogResultStatus.queuedOffline,
         clientLogId: clientLogId,
       );
     }
-
-    _outboxItems = <OutboxDrinkItem>[..._outboxItems, item];
-    _emitDisplayedSummary();
 
     Completer<DrinkLogOutcome>? waiter;
     if (awaitFirstAttempt) {
@@ -695,10 +781,41 @@ class HomeNotifier extends _$HomeNotifier {
       _itemOutcomeWaiters[clientLogId] = waiter;
     }
 
-    unawaited(drainOutbox(force: true));
+    Future<void> enqueueAndDrain() async {
+      await future;
+      if (_disposed || _activeUserId != userId) return;
+      final alreadyPresent =
+          _outboxItems.any((existing) => existing.clientLogId == clientLogId);
+      if (!alreadyPresent) {
+        _outboxItems = <OutboxDrinkItem>[..._outboxItems, item];
+        _emitDisplayedSummary();
+      }
+      unawaited(drainOutbox(force: true));
+    }
+
+    if (state.hasValue && _activeUserId == userId) {
+      final alreadyPresent =
+          _outboxItems.any((existing) => existing.clientLogId == clientLogId);
+      if (!alreadyPresent) {
+        _outboxItems = <OutboxDrinkItem>[..._outboxItems, item];
+        _emitDisplayedSummary();
+      }
+      unawaited(drainOutbox(force: true));
+    } else {
+      unawaited(enqueueAndDrain());
+    }
 
     if (waiter != null) {
-      return waiter.future;
+      return waiter.future.timeout(
+        attemptTimeout,
+        onTimeout: () {
+          _itemOutcomeWaiters.remove(clientLogId);
+          return DrinkLogOutcome(
+            status: DrinkLogResultStatus.queuedOffline,
+            clientLogId: clientLogId,
+          );
+        },
+      );
     }
     return DrinkLogOutcome(
       status: DrinkLogResultStatus.queuedOffline,
@@ -706,7 +823,7 @@ class HomeNotifier extends _$HomeNotifier {
     );
   }
 
-  /// Quick log action (100 ml, 250 ml, 500 ml, or coach quick reply).
+  /// Quick log action (100 ml, 250 ml, 500 ml).
   Future<void> quickLog(int volumeMl, {String liquidType = 'water'}) async {
     await logDrink(
       volumeMl: volumeMl,
@@ -716,7 +833,7 @@ class HomeNotifier extends _$HomeNotifier {
     );
   }
 
-  /// Manual retry ("Thử lại") for a waiting outbox item.
+  /// Manual retry ("Thử lại") for a waiting outbox item (today or earlier day).
   Future<void> retryPendingLog(String clientLogId) async {
     final userId = _activeUserId;
     final buildGen = _buildGeneration;
@@ -749,11 +866,19 @@ class HomeNotifier extends _$HomeNotifier {
     await drainOutbox(force: true);
   }
 
-  /// Permanently delete a server-refused (4xx) outbox item ("Xoá").
-  Future<void> deleteRefusedLog(String clientLogId) async {
+  /// Permanently delete an outbox item (used for refused items and earlier-day
+  /// items in the Home sheet).
+  Future<void> deleteOutboxItem(String clientLogId) async {
     final userId = _activeUserId;
     final buildGen = _buildGeneration;
     if (userId == null || _disposed) return;
+    // A drink on its way may already be saved on the server.
+    final isSending = _outboxItems.any(
+      (item) =>
+          item.clientLogId == clientLogId &&
+          item.status == OutboxItemStatus.sending,
+    );
+    if (isSending) return;
 
     await ref.read(intakeOutboxStoreProvider).remove(userId, clientLogId);
     if (_isStale(buildGen, userId)) return;
@@ -763,6 +888,10 @@ class HomeNotifier extends _$HomeNotifier {
     _emitDisplayedSummary();
   }
 
+  /// Permanently delete a server-refused (4xx) outbox item ("Xoá").
+  Future<void> deleteRefusedLog(String clientLogId) =>
+      deleteOutboxItem(clientLogId);
+
   /// Single-flight FIFO outbox sender. Sends oldest pending item first,
   /// one at a time, with exponential backoff on transient failures.
   Future<void> drainOutbox({bool force = false}) async {
@@ -770,12 +899,13 @@ class HomeNotifier extends _$HomeNotifier {
     final buildGen = _buildGeneration;
     if (drainUserId == null || _disposed) return;
 
-    if (_isDraining) {
+    if (_isDraining && _drainingBuildGen == buildGen) {
       if (force) _drainAgainRequested = true;
       return;
     }
 
     _isDraining = true;
+    _drainingBuildGen = buildGen;
     _retryTimer?.cancel();
     _retryTimer = null;
 
@@ -822,13 +952,15 @@ class HomeNotifier extends _$HomeNotifier {
         } else if (outcome == _SendStepResult.refused) {
           // Refused item stopped retrying; continue with any valid items behind it.
         } else {
-          // Transient error or 401: stop this pass (backoff timer scheduled
-          // inside _sendOutboxItem when transient; paused until sign-in on 401).
+          // Transient error or real sign-out 401: stop this pass.
           break;
         }
       }
     } finally {
-      _isDraining = false;
+      if (_drainingBuildGen == buildGen) {
+        _isDraining = false;
+        _drainingBuildGen = -1;
+      }
     }
 
     if (anyConfirmed && !_isStale(buildGen, drainUserId)) {
@@ -858,12 +990,17 @@ class HomeNotifier extends _$HomeNotifier {
     _emitDisplayedSummary();
 
     try {
+      // Omit logged_at for drinks sent within 60 seconds so the server's clock
+      // decides; include it for older queued drinks.
+      final elapsed = _now().difference(item.loggedAt).abs();
+      final sendLoggedAt = elapsed <= _recentClockWindow ? null : item.loggedAt;
+
       final result = await repo.createIntakeLog(
         volumeMl: item.volumeMl,
         liquidType: item.liquidType,
         source: item.source,
         clientLogId: item.clientLogId,
-        loggedAt: item.loggedAt,
+        loggedAt: sendLoggedAt,
       );
 
       // Server confirmed: remove from Hive outbox for drainUserId even if the
@@ -893,9 +1030,8 @@ class HomeNotifier extends _$HomeNotifier {
         _locallyConfirmedToday = nextLocal;
       }
 
-      _outboxItems = _outboxItems
-          .where((e) => e.clientLogId != item.clientLogId)
-          .toList();
+      _outboxItems =
+          _outboxItems.where((e) => e.clientLogId != item.clientLogId).toList();
       _isOffline = false;
 
       // Sync streak / level metadata if returned by server.
@@ -946,32 +1082,38 @@ class HomeNotifier extends _$HomeNotifier {
       final statusCode = _extractStatusCode(e);
 
       if (statusCode == 401) {
-        // Keep item in outbox and wait for sign-in; do not discard.
-        final waitingAuth = item.copyWith(
-          status: OutboxItemStatus.pending,
-          waitingForSignIn: true,
-          clearNextRetryAt: true,
-          errorMessage: 'Cần đăng nhập lại để lưu',
-        );
-        await store.put(waitingAuth);
-        if (!_isStale(buildGen, drainUserId)) {
-          _replaceOutboxItemInState(waitingAuth);
-          _emitDisplayedSummary();
+        // 401 is only a sign-out when the stored session tokens were actually
+        // cleared (refresh token rejected). If tokens remain stored (refresh
+        // failed for transient network reasons), treat as temporary retry.
+        final hasTokens = await _hasStoredSessionTokens();
+        if (!hasTokens) {
+          final waitingAuth = item.copyWith(
+            status: OutboxItemStatus.pending,
+            waitingForSignIn: true,
+            clearNextRetryAt: true,
+            errorMessage: 'Cần đăng nhập lại để lưu',
+          );
+          await store.put(waitingAuth);
+          if (!_isStale(buildGen, drainUserId)) {
+            _replaceOutboxItemInState(waitingAuth);
+            _emitDisplayedSummary();
+          }
+          _completeWaiter(
+            item.clientLogId,
+            DrinkLogOutcome(
+              status: DrinkLogResultStatus.queuedOffline,
+              clientLogId: item.clientLogId,
+              errorMessage: waitingAuth.errorMessage,
+            ),
+          );
+          return _SendStepResult.stopped;
         }
-        _completeWaiter(
-          item.clientLogId,
-          DrinkLogOutcome(
-            status: DrinkLogResultStatus.queuedOffline,
-            clientLogId: item.clientLogId,
-            errorMessage: waitingAuth.errorMessage,
-          ),
-        );
-        return _SendStepResult.stopped;
       }
 
       final isPermanentClientError = statusCode >= 400 &&
           statusCode < 500 &&
           statusCode != 401 &&
+          statusCode != 408 &&
           statusCode != 429;
 
       if (isPermanentClientError) {
@@ -999,8 +1141,8 @@ class HomeNotifier extends _$HomeNotifier {
         return _SendStepResult.refused;
       }
 
-      // Transient failure (network error, timeout, 5xx, 429): keep in outbox
-      // with the SAME client_log_id and schedule exponential backoff.
+      // Transient failure (network error, timeout, 408, transient 401, 5xx,
+      // 429): keep in outbox with the SAME client_log_id and exponential backoff.
       final nextAttempts = item.attempts + 1;
       final schedule = ref.read(outboxBackoffProvider);
       final idx = (nextAttempts - 1).clamp(0, schedule.length - 1);
@@ -1033,6 +1175,14 @@ class HomeNotifier extends _$HomeNotifier {
         ),
       );
       return _SendStepResult.stopped;
+    }
+  }
+
+  Future<bool> _hasStoredSessionTokens() async {
+    try {
+      return await ref.read(hasStoredSessionTokensProvider)();
+    } catch (_) {
+      return false;
     }
   }
 
@@ -1079,14 +1229,13 @@ class HomeNotifier extends _$HomeNotifier {
       _isOffline = false;
       _emitDisplayedSummary();
     } catch (e) {
+      if (_isStale(buildGen, userId)) return;
       debugPrint('HomeProvider: Background summary reload failed: $e');
-      if (!_isStale(buildGen, userId)) {
-        if (_extractStatusCode(e) == 0) {
-          _isOffline = true;
-        }
-        // Keep current displayed data; never roll back or flash error over data.
-        _emitDisplayedSummary();
+      if (_extractStatusCode(e) == 0) {
+        _isOffline = true;
       }
+      // Keep current displayed data; never roll back or flash error over data.
+      _emitDisplayedSummary();
     }
   }
 
@@ -1171,16 +1320,10 @@ class HomeNotifier extends _$HomeNotifier {
   }
 
   static String _formatRefusedMessage(Object error) {
-    if (error is ApiException && error.message.trim().isNotEmpty) {
-      return 'Không thể lưu: ${error.message.trim()}';
-    }
-    if (error is DioException) {
-      final data = error.response?.data;
-      if (data is Map && data['detail'] is String) {
-        return 'Không thể lưu: ${data['detail']}';
-      }
-    }
-    return 'Máy chủ từ chối mục này';
+    return friendlyErrorMessage(
+      error,
+      fallback: 'Không thể lưu lần uống này. Bạn có thể xoá mục này.',
+    );
   }
 
   void _triggerBackgroundSync() {

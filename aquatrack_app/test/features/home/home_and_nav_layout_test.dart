@@ -117,13 +117,16 @@ void main() {
           // All 5 primary tabs + Thêm are present inside the bottom nav bar.
           for (final label in const [
             'Nước',
-            'Chat',
+            'Coach',
             'Nhiệm vụ',
             'Bạn bè',
             'Hồ sơ',
             'Thêm',
           ]) {
-            final tabFinder = find.text(label);
+            final tabFinder = find.descendant(
+              of: find.byType(WafubiBottomNavBar),
+              matching: find.text(label),
+            );
             expect(tabFinder, findsOneWidget);
             final rect = tester.getRect(tabFinder);
             expect(rect.left, greaterThanOrEqualTo(0));
@@ -223,7 +226,7 @@ void main() {
         expect(waterSemantics.flagsCollection.isSelected, Tristate.isTrue);
 
         final chatSemantics =
-            tester.getSemantics(find.bySemanticsLabel('Chat'));
+            tester.getSemantics(find.bySemanticsLabel('Coach'));
         expect(chatSemantics.flagsCollection.isSelected, Tristate.isFalse);
       } finally {
         handle.dispose();
@@ -262,7 +265,7 @@ void main() {
       final heights = [
         for (final label in const [
           'Nước',
-          'Chat',
+          'Coach',
           'Nhiệm vụ',
           'Bạn bè',
           'Hồ sơ',

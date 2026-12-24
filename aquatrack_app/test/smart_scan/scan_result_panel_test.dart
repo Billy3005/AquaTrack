@@ -1,15 +1,14 @@
 import 'package:aquatrack_app/core/models/vision_result.dart';
+import 'package:aquatrack_app/core/theme/app_theme.dart';
 import 'package:aquatrack_app/features/smart_scan/widgets/scan_result_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  // Regression test for the Smart Scan result panel ballooning to full height
-  // (unbounded inner Columns) and pushing the action buttons off-screen.
   testWidgets(
-    'ScanResultPanel is compact, bottom-anchored, and shows the Log button',
+    'ScanResultPanel is compact, bottom-anchored, allows changing drink type '
+    'and amount up to 5000 ml, and omits AI/percentage/XP noise',
     (tester) async {
-      // Emulate a phone screen (logical 360 x 800).
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 3.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -25,10 +24,13 @@ void main() {
         scanId: 'test-scan',
       );
 
+      int? loggedMl;
+      String? loggedType;
+
       await tester.pumpWidget(
         MaterialApp(
+          theme: AppTheme.darkTheme,
           home: Scaffold(
-            // Mirrors the real Smart Scan stack: panel pinned to the bottom.
             body: Stack(
               fit: StackFit.expand,
               children: [
@@ -39,7 +41,10 @@ void main() {
                     result: result,
                     isLogging: false,
                     onRescan: () {},
-                    onLog: (_) {},
+                    onLog: (ml, type) {
+                      loggedMl = ml;
+                      loggedType = type;
+                    },
                   ),
                 ),
               ],
@@ -48,21 +53,78 @@ void main() {
         ),
       );
 
-      // 1) No RenderFlex overflow.
       expect(tester.takeException(), isNull);
+      expect(find.text('Ghi 175 ml'), findsOneWidget);
+      expect(find.text('Chụp lại'), findsOneWidget);
 
-      // 2) The key controls are present.
-      expect(find.text('Log thức uống này'), findsOneWidget);
-      expect(find.text('Sửa lượng'), findsOneWidget);
+      // No bare percentage, no "AI ·", no "Hydration value", no fake "+20 XP".
+      expect(find.textContaining('72%'), findsNothing);
+      expect(find.textContaining('AI ·'), findsNothing);
+      expect(find.textContaining('Hydration'), findsNothing);
+      expect(find.textContaining('+20 XP'), findsNothing);
+      expect(find.textContaining('Chưa chắc lắm'), findsNothing);
 
-      // 3) The panel is compact (well under the 800px screen), so it sits as a
-      //    card at the bottom rather than filling the screen.
       final panelHeight = tester.getSize(find.byType(ScanResultPanel)).height;
-      expect(panelHeight, lessThan(400));
+      expect(panelHeight, lessThan(450));
 
-      // 4) The Log button is fully on-screen (not clipped below the bottom edge).
-      final logBottom = tester.getBottomLeft(find.text('Log thức uống này')).dy;
+      final logBottom = tester.getBottomLeft(find.text('Ghi 175 ml')).dy;
       expect(logBottom, lessThanOrEqualTo(800));
+
+      // Change drink type to smoothie (0.85 -> 175 * 0.85 = 148.75 -> 148 ml).
+      await tester.tap(find.text('Sinh tố'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tính là 148 ml nước'), findsOneWidget);
+
+      await tester.tap(find.text('Ghi 175 ml'));
+      expect(loggedMl, 175);
+      expect(loggedType, 'smoothie');
     },
   );
+
+  testWidgets('low confidence (< 60%) shows calm Vietnamese reminder',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const result = VisionResult(
+      containerLabel: 'Ly thuỷ tinh',
+      containerCapacityMl: 350,
+      fillLevelPercent: 0.7,
+      liquidType: 'juice',
+      confidence: 0.45,
+      estimatedVolumeMl: 250,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(1.3),
+            disableAnimations: true,
+          ),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: ScanResultPanel(
+              result: result,
+              isLogging: false,
+              onRescan: () {},
+              onLog: (_, __) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(
+        find.text('Chưa chắc lắm, bạn xem lại lượng nước nhé'), findsOneWidget);
+    expect(find.text('Tính là 225 ml nước'), findsOneWidget);
+    expect(find.textContaining('45%'), findsNothing);
+  });
 }

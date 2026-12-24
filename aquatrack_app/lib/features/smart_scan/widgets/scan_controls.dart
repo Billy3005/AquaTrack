@@ -1,18 +1,23 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_text_styles.dart';
 
-/// Scan controls with capture button and close button
+/// Bottom controls on the live Smart Scan camera view: close, shutter, and
+/// direct fallback to manual entry ("Nhập tay"). All targets >= 48 dp.
 class ScanControls extends StatelessWidget {
   final bool isScanning;
   final VoidCallback onCapture;
   final VoidCallback onClose;
+  final VoidCallback onManualEntry;
 
   const ScanControls({
     super.key,
     required this.isScanning,
     required this.onCapture,
     required this.onClose,
+    required this.onManualEntry,
   });
 
   @override
@@ -22,103 +27,114 @@ class ScanControls extends StatelessWidget {
       left: 0,
       right: 0,
       child: Container(
-        height: 120,
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.transparent, Colors.black.withValues(alpha: 0.8)],
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            // Close button
-            Material(
-              color: Colors.black.withValues(alpha: 0.5),
-              shape: const CircleBorder(),
-              child: InkWell(
-                onTap: onClose,
-                customBorder: const CircleBorder(),
-                child: Container(
-                  width: 48,
-                  height: 48,
-                  decoration: const BoxDecoration(shape: BoxShape.circle),
-                  child: const Icon(Icons.close, color: Colors.white, size: 24),
-                ),
-              ),
+        color: Colors.black.withValues(alpha: 0.65),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.lg,
+              vertical: AppSpacing.md,
             ),
-
-            // Capture button
-            Material(
-              color: Colors.transparent,
-              shape: const CircleBorder(),
-              child: InkWell(
-                onTap: isScanning ? null : onCapture,
-                customBorder: const CircleBorder(),
-                child: Container(
-                  width: 72,
-                  height: 72,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isScanning
-                        ? AppColors.textSecondary
-                        : AppColors.cyanAccent,
-                    boxShadow: [
-                      BoxShadow(
-                        color: (isScanning
-                                ? AppColors.textSecondary
-                                : AppColors.cyanAccent)
-                            .withValues(alpha: 0.3),
-                        blurRadius: 16,
-                        spreadRadius: 4,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Semantics(
+                  button: true,
+                  label: 'Đóng máy ảnh',
+                  child: Material(
+                    color: AppColors.surface,
+                    shape: const CircleBorder(
+                      side: BorderSide(color: AppColors.borderColor),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: onClose,
+                      customBorder: const CircleBorder(),
+                      child: const SizedBox(
+                        width: AppSpacing.minTouchTarget,
+                        height: AppSpacing.minTouchTarget,
+                        child: Icon(
+                          Icons.close_rounded,
+                          color: AppColors.textPrimary,
+                          size: 22,
+                        ),
                       ),
-                    ],
+                    ),
                   ),
-                  child: isScanning
-                      ? const SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              Colors.white,
+                ),
+                Semantics(
+                  button: true,
+                  enabled: !isScanning,
+                  label: isScanning ? 'Đang phân tích ảnh' : 'Chụp ảnh đồ uống',
+                  child: Material(
+                    color: isScanning ? AppColors.surfaceLight : AppColors.cyan,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: isScanning ? null : onCapture,
+                      customBorder: const CircleBorder(),
+                      child: SizedBox(
+                        width: 68,
+                        height: 68,
+                        child: isScanning
+                            ? const Center(
+                                child: SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      AppColors.cyanLight,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : const Icon(
+                                Icons.camera_alt_rounded,
+                                color: AppColors.onCyan,
+                                size: 30,
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: 'Nhập tay lượng nước',
+                  child: Material(
+                    color: AppColors.surface,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: AppRadius.pill,
+                      side: BorderSide(color: AppColors.borderColor),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: isScanning ? null : onManualEntry,
+                      borderRadius: AppRadius.pill,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: AppSpacing.minTouchTarget,
+                          minHeight: AppSpacing.minTouchTarget,
+                        ),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                          ),
+                          child: Center(
+                            child: Text(
+                              'Nhập tay',
+                              style: AppTextStyles.labelLarge,
                             ),
                           ),
-                        )
-                      : const Icon(
-                          Icons.camera_alt,
-                          color: Colors.white,
-                          size: 32,
                         ),
-                ),
-              ),
-            ),
-
-            // Gallery button (placeholder)
-            Material(
-              color: Colors.black.withValues(alpha: 0.5),
-              shape: const CircleBorder(),
-              child: InkWell(
-                onTap: () {
-                  // TODO: Open gallery to select existing image
-                },
-                customBorder: const CircleBorder(),
-                child: Container(
-                  width: 48,
-                  height: 48,
-                  decoration: const BoxDecoration(shape: BoxShape.circle),
-                  child: const Icon(
-                    Icons.photo_library,
-                    color: Colors.white,
-                    size: 24,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

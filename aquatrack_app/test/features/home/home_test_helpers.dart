@@ -298,6 +298,7 @@ Widget buildHomeHarness({
   double textScale = 1.0,
   bool disableAnimations = false,
   EdgeInsets viewPadding = EdgeInsets.zero,
+  List<Override> extraOverrides = const [],
 }) {
   final effectiveStats = userStats ?? buildUserStats();
   final effectiveLevel = levelState ?? buildLevelState();
@@ -325,6 +326,7 @@ Widget buildHomeHarness({
         error: (e, st) => Future<List<TodayLogEntry>>.error(e, st),
       );
     }),
+    ...extraOverrides,
   ];
 
   final home = HomeScreenRedesign(

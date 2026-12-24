@@ -1,11 +1,11 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../../../core/constants/app_constants.dart';
+import '../../../core/hydration/drink_volume.dart';
 import '../../home/providers/home_provider.dart';
 
 part 'log_drink_provider.g.dart';
 
-/// Log Drink screen state
+/// Log Drink screen state.
 class LogDrinkState {
   final String selectedDrinkType;
   final int amountMl;
@@ -29,19 +29,16 @@ class LogDrinkState {
     );
   }
 
-  /// Calculate effective amount with hydration coefficient
-  int get effectiveAmountMl {
-    final coeff = AppConstants.hydrationCoeff[selectedDrinkType] ?? 1.0;
-    return (amountMl * coeff).round();
-  }
+  /// Effective hydration ml matching backend `int(volume * factor)` truncation.
+  int get effectiveAmountMl =>
+      calculateEffectiveVolumeMl(amountMl, selectedDrinkType);
 
-  /// Calculate XP gained for this log
-  int get xpGained {
-    return AppConstants.xpEvents['log_drink'] ?? 10;
-  }
+  /// True when the effective water contribution differs from the physical ml
+  /// (e.g. juice 90%, smoothie 85%).
+  bool get hasDifferentEffectiveAmount => effectiveAmountMl != amountMl;
 }
 
-/// Log Drink screen notifier
+/// Log Drink screen notifier.
 @riverpod
 class LogDrinkNotifier extends _$LogDrinkNotifier {
   @override
@@ -49,20 +46,25 @@ class LogDrinkNotifier extends _$LogDrinkNotifier {
     return const LogDrinkState();
   }
 
-  /// Select drink type
+  /// Select drink type.
   void selectDrinkType(String drinkType) {
     state = state.copyWith(selectedDrinkType: drinkType);
   }
 
-  /// Set amount (from stepper or presets)
+  /// Set amount (clamped to shared 50..5000 ml limits).
   void setAmount(int amount) {
-    state = state.copyWith(amountMl: amount);
+    final clamped = amount.clamp(kMinDrinkVolumeMl, kMaxDrinkVolumeMl);
+    state = state.copyWith(amountMl: clamped);
   }
 
   /// Submit log via the persistent user-scoped outbox so drinks from Log Drink
   /// and Smart Scan get a UUID `client_log_id` and survive offline/timeouts.
   Future<DrinkLogOutcome?> submitLog({String source = 'manual_log'}) async {
-    if (state.amountMl <= 0) return null;
+    if (state.isLoading ||
+        state.amountMl < kMinDrinkVolumeMl ||
+        state.amountMl > kMaxDrinkVolumeMl) {
+      return null;
+    }
 
     state = state.copyWith(isLoading: true);
 
@@ -86,7 +88,7 @@ class LogDrinkNotifier extends _$LogDrinkNotifier {
     }
   }
 
-  /// Reset form
+  /// Reset form.
   void reset() {
     state = const LogDrinkState();
   }
