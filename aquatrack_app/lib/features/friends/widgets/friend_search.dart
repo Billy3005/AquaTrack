@@ -1,12 +1,20 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../shared/widgets/ui/ui.dart';
+import '../../avatars/data/avatar_catalog.dart';
+import '../../avatars/widgets/aqua_avatar.dart';
 import '../models/friend_model.dart';
 import '../providers/friends_provider.dart';
 
-/// Friend search widget with search results
+/// Full-screen friend search with debounced queries, double-tap protection on
+/// sending requests, and accessible contrast on cyan and error surfaces.
 class FriendSearch extends ConsumerStatefulWidget {
   const FriendSearch({super.key});
 
@@ -17,11 +25,16 @@ class FriendSearch extends ConsumerStatefulWidget {
 class _FriendSearchState extends ConsumerState<FriendSearch> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
-  List<Friend> _searchResults = [];
+
+  List<Friend> _searchResults = const [];
   bool _isSearching = false;
+  String? _searchError;
   String _searchQuery = '';
-  Timer? _debounceTimer; // For debouncing search input
-  int _requestCounter = 0; // To track and ignore stale requests
+  Timer? _debounceTimer;
+  int _requestCounter = 0;
+
+  final Set<String> _sendingIds = <String>{};
+  final Set<String> _sentIds = <String>{};
 
   @override
   void initState() {
@@ -31,7 +44,7 @@ class _FriendSearchState extends ConsumerState<FriendSearch> {
 
   @override
   void dispose() {
-    _debounceTimer?.cancel(); // Clean up timer
+    _debounceTimer?.cancel();
     _searchController.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -40,232 +53,218 @@ class _FriendSearchState extends ConsumerState<FriendSearch> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.primaryBackground,
-      appBar: AppBar(
-        backgroundColor: AppColors.primaryBackground,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: _buildSearchField(),
-        actions: [
-          if (_searchQuery.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.clear, color: Colors.white),
-              onPressed: _clearSearch,
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.lg,
+                AppSpacing.sm,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const AppScreenHeader(title: 'Thêm bạn'),
+                  const SizedBox(height: AppSpacing.md),
+                  _buildSearchField(),
+                ],
+              ),
             ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Search instructions
-          if (_searchQuery.isEmpty) _buildSearchInstructions(),
-
-          // Search results
-          Expanded(child: _buildSearchResults()),
-        ],
+            Expanded(child: _buildBody()),
+          ],
+        ),
       ),
     );
   }
 
-  /// Build search input field
   Widget _buildSearchField() {
     return TextField(
       controller: _searchController,
       focusNode: _focusNode,
       autofocus: true,
-      style: AppTextStyles.bodyLarge.copyWith(color: Colors.white),
+      style: AppTextStyles.inputText,
+      textInputAction: TextInputAction.search,
       decoration: InputDecoration(
-        hintText: 'Tìm bạn bè...',
-        hintStyle: AppTextStyles.bodyLarge.copyWith(
-          color: AppColors.textTertiary,
+        hintText: 'Nhập tên hoặc tên tài khoản...',
+        hintStyle: AppTextStyles.inputHint,
+        prefixIcon: const Icon(
+          Icons.search_rounded,
+          color: AppColors.textSecondary,
         ),
-        border: InputBorder.none,
-        prefixIcon: const Icon(Icons.search, color: AppColors.textTertiary),
+        suffixIcon: _searchQuery.isNotEmpty
+            ? IconButton(
+                tooltip: 'Xóa từ khóa',
+                icon: const Icon(
+                  Icons.close_rounded,
+                  color: AppColors.textSecondary,
+                ),
+                onPressed: _clearSearch,
+              )
+            : null,
       ),
     );
   }
 
-  /// Build search instructions
-  Widget _buildSearchInstructions() {
-    return Container(
-      margin: const EdgeInsets.all(20),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceColor,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        children: [
-          const Icon(
-            Icons.person_search,
-            size: 48,
-            color: AppColors.textTertiary,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Tìm kiếm bạn bè',
-            style: AppTextStyles.titleLarge.copyWith(
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Nhập tên người dùng để tìm kiếm và kết bạn',
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.textSecondary,
-            ),
-            textAlign: TextAlign.center,
+  Widget _buildBody() {
+    if (_searchQuery.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        children: const [
+          AppEmptyState(
+            icon: Icons.person_search_rounded,
+            title: 'Tìm kiếm bạn bè',
+            message:
+                'Nhập ít nhất 2 ký tự tên hoặc tài khoản để tìm và gửi lời mời kết bạn.',
           ),
         ],
-      ),
-    );
-  }
+      );
+    }
 
-  /// Build search results list
-  Widget _buildSearchResults() {
-    if (_searchQuery.isEmpty) {
-      return const SizedBox.shrink();
+    if (_searchQuery.length < 2) {
+      return ListView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        children: const [
+          Text(
+            'Nhập thêm ký tự để bắt đầu tìm kiếm.',
+            style: AppTextStyles.bodyMedium,
+          ),
+        ],
+      );
     }
 
     if (_isSearching) {
-      return _buildLoadingState();
+      return ListView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        children: const [
+          AppSkeleton(height: 76),
+          SizedBox(height: AppSpacing.sm),
+          AppSkeleton(height: 76),
+          SizedBox(height: AppSpacing.sm),
+          AppSkeleton(height: 76),
+        ],
+      );
+    }
+
+    if (_searchError != null) {
+      return ListView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        children: [
+          AppErrorState(
+            title: 'Không thể tìm kiếm',
+            message: _searchError!,
+            onRetry: () => _performSearch(_searchQuery),
+          ),
+        ],
+      );
     }
 
     if (_searchResults.isEmpty) {
-      return _buildEmptyResults();
+      return ListView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        children: [
+          AppEmptyState(
+            icon: Icons.person_off_outlined,
+            title: 'Không tìm thấy người dùng',
+            message:
+                'Không có tài khoản nào khớp với "$_searchQuery". Hãy thử từ khóa khác.',
+          ),
+        ],
+      );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(20),
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.xs,
+        AppSpacing.lg,
+        AppSpacing.xl,
+      ),
       itemCount: _searchResults.length,
-      itemBuilder: (context, index) {
-        final user = _searchResults[index];
-        return _buildUserSearchResult(user);
-      },
+      separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),
+      itemBuilder: (context, index) =>
+          _buildUserSearchResult(_searchResults[index]),
     );
   }
 
-  /// Build individual user search result
   Widget _buildUserSearchResult(Friend user) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.borderColor.withValues(alpha: 0.1)),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.all(16),
-        leading: CircleAvatar(
-          radius: 24,
-          backgroundColor: AppColors.cyanAccent.withValues(alpha: 0.1),
-          backgroundImage:
-              user.avatarUrl != null ? NetworkImage(user.avatarUrl!) : null,
-          child: user.avatarUrl == null
-              ? Text(
-                  user.displayName.isNotEmpty
-                      ? user.displayName[0].toUpperCase()
-                      : '?',
-                  style: AppTextStyles.bodyLarge.copyWith(
-                    color: AppColors.cyanAccent,
-                    fontWeight: FontWeight.w600,
-                  ),
-                )
-              : null,
-        ),
-        title: Text(
-          user.displayName,
-          style: AppTextStyles.bodyLarge.copyWith(
-            color: AppColors.textPrimary,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        subtitle: Text(
-          '@${user.username}',
-          style: AppTextStyles.bodyMedium.copyWith(
-            color: AppColors.textSecondary,
-          ),
-        ),
-        trailing: _buildAddFriendButton(user),
-      ),
-    );
-  }
+    final isSending = _sendingIds.contains(user.id);
+    final isSent = _sentIds.contains(user.id);
 
-  /// Build add friend button
-  Widget _buildAddFriendButton(Friend user) {
-    return ElevatedButton(
-      onPressed: () => _sendFriendRequest(user),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: AppColors.cyanAccent,
-        foregroundColor: AppColors.primaryBackground,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      ),
-      child: Text(
-        'Kết bạn',
-        style: AppTextStyles.labelMedium.copyWith(
-          fontWeight: FontWeight.w600,
-          color: AppColors.primaryBackground,
-        ),
-      ),
-    );
-  }
-
-  /// Build loading state
-  Widget _buildLoadingState() {
-    return const Center(
+    return AppSurface(
+      padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircularProgressIndicator(color: AppColors.cyanAccent),
-          SizedBox(height: 16),
-          Text('Đang tìm kiếm...', style: AppTextStyles.bodyMedium),
+          Row(
+            children: [
+              AvatarBubble(
+                spec: _resolveAvatarSpec(user.avatarUrl),
+                size: 44,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      user.displayName,
+                      style: AppTextStyles.titleMedium,
+                      softWrap: true,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '@${user.username}',
+                      style: AppTextStyles.labelMedium,
+                      softWrap: true,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          if (isSent)
+            const AppButton.secondary(
+              label: 'Đã gửi lời mời',
+              icon: Icons.check_rounded,
+              expand: true,
+              onPressed: null,
+            )
+          else
+            AppButton.primary(
+              label: 'Kết bạn',
+              icon: Icons.person_add_outlined,
+              isLoading: isSending,
+              expand: true,
+              onPressed: isSending ? null : () => _sendFriendRequest(user),
+            ),
         ],
       ),
     );
   }
 
-  /// Build empty results state
-  Widget _buildEmptyResults() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(Icons.person_off, size: 64, color: AppColors.textTertiary),
-          const SizedBox(height: 16),
-          Text(
-            'Không tìm thấy người dùng',
-            style: AppTextStyles.titleMedium.copyWith(
-              color: AppColors.textSecondary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Thử tìm kiếm với từ khóa khác',
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.textTertiary,
-            ),
-          ),
-        ],
-      ),
-    );
+  AquaAvatarSpec _resolveAvatarSpec(String? avatarUrl) {
+    const prefix = '/avatars/';
+    final id = (avatarUrl != null && avatarUrl.startsWith(prefix))
+        ? avatarUrl.substring(prefix.length)
+        : null;
+    return avatarSpecOrDefault(id);
   }
 
-  /// Handle search input changes with debouncing
   void _onSearchChanged() {
     final query = _searchController.text.trim();
     if (query != _searchQuery) {
       setState(() {
         _searchQuery = query;
+        _searchError = null;
       });
 
-      // Cancel previous timer
       _debounceTimer?.cancel();
 
       if (query.isNotEmpty && query.length >= 2) {
-        // Debounce search by 300ms
         _debounceTimer = Timer(const Duration(milliseconds: 300), () {
           if (mounted && query == _searchController.text.trim()) {
             _performSearch(query);
@@ -273,27 +272,23 @@ class _FriendSearchState extends ConsumerState<FriendSearch> {
         });
       } else {
         setState(() {
-          _searchResults = [];
+          _searchResults = const [];
           _isSearching = false;
         });
       }
     }
   }
 
-  /// Perform search API call with race condition protection
-  void _performSearch(String query) async {
-    // Increment request counter to track this request
+  Future<void> _performSearch(String query) async {
     final currentRequestId = ++_requestCounter;
-
     setState(() {
       _isSearching = true;
+      _searchError = null;
     });
 
     try {
       final notifier = ref.read(friendsNotifierProvider.notifier);
       final results = await notifier.searchFriends(query);
-
-      // Only update results if this is still the latest request and query matches
       if (mounted &&
           currentRequestId == _requestCounter &&
           query == _searchController.text.trim()) {
@@ -303,67 +298,66 @@ class _FriendSearchState extends ConsumerState<FriendSearch> {
         });
       }
     } catch (e) {
-      // Only show error if this is still the latest request
       if (mounted && currentRequestId == _requestCounter) {
         setState(() {
-          _searchResults = [];
+          _searchResults = const [];
           _isSearching = false;
+          _searchError =
+              'Không thể tìm kiếm lúc này. Kiểm tra mạng và thử lại.';
         });
-
-        // Show error snackbar
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Lỗi tìm kiếm: ${e.toString()}'),
-            backgroundColor: AppColors.error,
-          ),
+        AppSnackBar.showError(
+          context,
+          'Lỗi tìm kiếm. Vui lòng thử lại.',
         );
       }
     }
   }
 
-  /// Send friend request
-  void _sendFriendRequest(Friend user) async {
+  Future<void> _sendFriendRequest(Friend user) async {
+    if (_sendingIds.contains(user.id) || _sentIds.contains(user.id)) return;
+    setState(() => _sendingIds.add(user.id));
+
     try {
       final notifier = ref.read(friendsNotifierProvider.notifier);
       final success = await notifier.sendFriendRequest(user.username);
-
-      if (mounted) {
+      if (!mounted) return;
+      setState(() {
+        _sendingIds.remove(user.id);
         if (success) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Đã gửi lời mời kết bạn tới ${user.displayName}'),
-              backgroundColor: AppColors.success,
-            ),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Không thể gửi lời mời kết bạn'),
-              backgroundColor: AppColors.error,
-            ),
-          );
+          _sentIds.add(user.id);
         }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Lỗi: ${e.toString()}'),
-            backgroundColor: AppColors.error,
-          ),
+      });
+
+      if (success) {
+        HapticFeedback.lightImpact();
+        AppSnackBar.showSuccess(
+          context,
+          'Đã gửi lời mời kết bạn tới ${user.displayName}.',
+        );
+      } else {
+        AppSnackBar.showError(
+          context,
+          'Chưa thể gửi lời mời kết bạn. Vui lòng thử lại.',
         );
       }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _sendingIds.remove(user.id));
+      AppSnackBar.showError(
+        context,
+        'Không thể gửi lời mời lúc này. Kiểm tra mạng và thử lại.',
+      );
     }
   }
 
-  /// Clear search and cancel pending requests
   void _clearSearch() {
-    _debounceTimer?.cancel(); // Cancel pending debounced search
-    _requestCounter++; // Invalidate any in-flight requests
+    _debounceTimer?.cancel();
+    _requestCounter++;
     _searchController.clear();
     setState(() {
       _searchQuery = '';
-      _searchResults = [];
+      _searchResults = const [];
+      _searchError = null;
       _isSearching = false;
     });
   }

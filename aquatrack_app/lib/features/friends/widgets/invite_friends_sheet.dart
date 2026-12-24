@@ -4,12 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_text_styles.dart';
+import '../../../shared/widgets/ui/ui.dart';
 import '../providers/friends_provider.dart';
 import '../services/social_service.dart';
 
-/// Bottom sheet that shows the user's permanent referral code with copy + share
-/// (ADR-0007). Inviting a friend who starts using the app earns the Đại Sứ
-/// weekly quest; the new friend gets a one-time welcome coin bonus.
+/// Bottom sheet displaying the user's referral code with copy and share actions
+/// (ADR-0007).
 Future<void> showInviteFriendsSheet(BuildContext context) {
   return showModalBottomSheet(
     context: context,
@@ -20,8 +22,8 @@ Future<void> showInviteFriendsSheet(BuildContext context) {
 }
 
 String _inviteMessage(String code) =>
-    'Mình đang dùng Wafubi để uống nước đều mỗi ngày 💧\n'
-    'Tải app và nhập mã giới thiệu "$code" để nhận 50 xu chào mừng nhé!';
+    'Mình đang dùng Wafubi để uống nước đều mỗi ngày.\n'
+    'Tải ứng dụng và nhập mã giới thiệu "$code" để nhận 50 xu chào mừng nhé!';
 
 class _InviteFriendsSheet extends ConsumerStatefulWidget {
   const _InviteFriendsSheet();
@@ -37,174 +39,107 @@ class _InviteFriendsSheetState extends ConsumerState<_InviteFriendsSheet> {
   @override
   void initState() {
     super.initState();
-    _future = ref.read(socialServiceProvider).getReferral();
+    _future = _loadReferral();
+  }
+
+  Future<ReferralInfo> _loadReferral() {
+    return ref.read(socialServiceProvider).getReferral();
+  }
+
+  void _retry() {
+    setState(() {
+      _future = _loadReferral();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Container(
-        margin: const EdgeInsets.all(12),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-        decoration: BoxDecoration(
-          color: AppColors.nightSurface,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(
-            color: const Color(0xFF38BDF8).withValues(alpha: 0.25),
-          ),
-        ),
-        child: FutureBuilder<ReferralInfo>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Padding(
-                padding: EdgeInsets.symmetric(vertical: 36),
-                child: Center(
-                  child: CircularProgressIndicator(color: Color(0xFF38BDF8)),
-                ),
-              );
-            }
-            if (snapshot.hasError || !snapshot.hasData) {
-              return _buildError();
-            }
-            return _buildContent(snapshot.data!);
-          },
-        ),
+    return AppBottomSheetScaffold(
+      title: 'Mời bạn bè',
+      subtitle:
+          'Bạn mới nhập mã sẽ nhận 50 xu chào mừng, còn bạn hoàn thành nhiệm vụ Đại Sứ mỗi tuần.',
+      child: FutureBuilder<ReferralInfo>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AppSkeleton(height: 60),
+                SizedBox(height: AppSpacing.sm),
+                AppSkeleton(height: 48, borderRadius: AppRadius.pill),
+              ],
+            );
+          }
+          if (snapshot.hasError || !snapshot.hasData) {
+            return AppErrorState(
+              title: 'Không tải được mã giới thiệu',
+              message: 'Kiểm tra kết nối mạng rồi thử tải lại.',
+              onRetry: _retry,
+            );
+          }
+          return _buildContent(snapshot.data!);
+        },
       ),
     );
   }
 
-  Widget _buildError() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const SizedBox(height: 12),
-        Icon(Icons.error_outline, color: const Color(0xFFF97316), size: 36),
-        const SizedBox(height: 10),
-        Text(
-          'Không tải được mã mời. Thử lại sau!',
-          style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-        ),
-        const SizedBox(height: 12),
-      ],
-    );
-  }
-
   Widget _buildContent(ReferralInfo info) {
+    final invitedText = info.invitedCount == 0
+        ? 'Bạn chưa mời ai. Hãy chia sẻ mã để bắt đầu.'
+        : 'Đã mời ${info.invitedCount} người, ${info.validatedCount} người đang dùng.';
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Center(
-          child: Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(999),
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        const Text(
-          'Mời bạn bè',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Bạn mới nhập mã sẽ nhận 50 xu chào mừng, còn bạn hoàn thành '
-          'nhiệm vụ "Đại Sứ Hydration" mỗi tuần.',
-          style: TextStyle(
-            fontSize: 12.5,
-            height: 1.4,
-            color: AppColors.textSecondary,
-          ),
-        ),
-        const SizedBox(height: 18),
-
-        // Code box with copy
-        GestureDetector(
+        AppSurface(
+          raised: true,
+          borderColor: AppColors.cyan.withValues(alpha: 0.45),
           onTap: () => _copyCode(info.code),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              color: const Color(0xFF38BDF8).withValues(alpha: 0.10),
-              border: Border.all(
-                color: const Color(0xFF38BDF8).withValues(alpha: 0.35),
-              ),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    info.code,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.5,
-                      color: Colors.white,
+          semanticLabel: 'Sao chép mã giới thiệu ${info.code}',
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Mã giới thiệu của bạn',
+                      style: AppTextStyles.labelSmall,
                     ),
-                  ),
+                    const SizedBox(height: 2),
+                    Text(
+                      info.code,
+                      style: AppTextStyles.headlineMedium.copyWith(
+                        letterSpacing: 1.2,
+                        fontFeatures: AppTextStyles.tabularFigures,
+                      ),
+                    ),
+                  ],
                 ),
-                Icon(Icons.copy, size: 18, color: AppColors.textBright),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Share button
-        GestureDetector(
-          onTap: () => _share(info.code),
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF38BDF8), Color(0xFF0EA5E9)],
               ),
-              borderRadius: BorderRadius.circular(14),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.4),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.ios_share, color: Colors.white, size: 18),
-                SizedBox(width: 8),
-                Text(
-                  'Chia sẻ lời mời',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
+              const SizedBox(width: AppSpacing.sm),
+              const Icon(
+                Icons.copy_rounded,
+                size: 20,
+                color: AppColors.cyanLight,
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 14),
-
-        Center(
-          child: Text(
-            info.invitedCount == 0
-                ? 'Bạn chưa mời ai. Bắt đầu thôi!'
-                : 'Đã mời ${info.invitedCount} người · '
-                    '${info.validatedCount} đang dùng',
-            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-          ),
+        const SizedBox(height: AppSpacing.md),
+        AppButton.primary(
+          label: 'Chia sẻ lời mời',
+          icon: Icons.share_outlined,
+          expand: true,
+          onPressed: () => _share(info.code),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          invitedText,
+          style: AppTextStyles.bodyMedium,
+          softWrap: true,
         ),
       ],
     );
@@ -214,12 +149,7 @@ class _InviteFriendsSheetState extends ConsumerState<_InviteFriendsSheet> {
     Clipboard.setData(ClipboardData(text: code));
     HapticFeedback.lightImpact();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Đã sao chép mã mời'),
-        duration: Duration(seconds: 2),
-      ),
-    );
+    AppSnackBar.showSuccess(context, 'Đã sao chép mã giới thiệu.');
   }
 
   void _share(String code) {

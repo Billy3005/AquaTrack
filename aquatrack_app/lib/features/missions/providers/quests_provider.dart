@@ -48,14 +48,17 @@ class QuestsState {
 }
 
 class QuestsNotifier extends StateNotifier<QuestsState> {
-  QuestsNotifier(this._api) : super(const QuestsState());
+  QuestsNotifier(this._api, [QuestsState initial = const QuestsState()])
+      : super(initial);
 
-  final ApiClient _api;
+  final ApiClient? _api;
 
   Future<void> load() async {
+    final api = _api;
+    if (api == null) return;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      final res = await _api.get<QuestsData>(
+      final res = await api.get<QuestsData>(
         '/quests/',
         fromJson: (d) => QuestsData.fromJson(d as Map<String, dynamic>),
       );
@@ -70,11 +73,14 @@ class QuestsNotifier extends StateNotifier<QuestsState> {
   }
 
   /// Claim a Done quest's reward, then refresh so progress/balances update.
-  /// Returns [ClaimResult] with coins/xp on success, null on failure.
+  /// Guards against rapid double-taps while a claim is already in flight.
+  /// Returns [ClaimResult] with coins/xp on success, null on failure or skip.
   Future<ClaimResult?> claim(String questId) async {
+    final api = _api;
+    if (api == null || state.claimingId != null) return null;
     state = state.copyWith(claimingId: questId, clearError: true);
     try {
-      final res = await _api.post<ClaimResult>(
+      final res = await api.post<ClaimResult>(
         '/quests/$questId/claim',
         fromJson: (d) =>
             ClaimResult.fromJson((d as Map).cast<String, dynamic>()),

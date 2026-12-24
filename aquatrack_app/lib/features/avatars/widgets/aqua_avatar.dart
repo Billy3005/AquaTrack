@@ -3,7 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../core/theme/app_colors.dart';
 import '../data/avatar_catalog.dart';
+
+// Named illustration backdrop colors for the circular avatar bubble artwork.
+const Color _kBubbleSilhouetteTop = Color(0xFF16243C);
+const Color _kBubbleSilhouetteBottom = Color(0xFF0B1322);
+const Color _kBubbleActiveTop = Color(0xFF14365C);
+const Color _kBubbleActiveBottom = Color(0xFF081325);
 
 /// Parametric water-spirit renderer — Dart port of the design's
 /// `avatar-engine.jsx`. Builds an SVG string from a spec and draws it with
@@ -198,7 +205,9 @@ String buildAvatarSvg(AquaAvatarSpec spec, {bool silhouette = false}) {
   final accent = silhouette ? '#3A5C84' : _hex(spec.accent);
 
   final face = silhouette
-      ? '<text x="60" y="92" text-anchor="middle" font-size="22" font-weight="800" fill="$rim" opacity="0.7" font-family="system-ui">?</text>'
+      ? '<g fill="none" stroke="$rim" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity="0.75">'
+          '<path d="M52,74 C52,68.5 55.8,65 60.5,65 C65.2,65 68.5,68 68.5,72.5 C68.5,76.5 65,78.5 61.5,80.5 C60.3,81.2 60,82.5 60,84.5"/>'
+          '<circle cx="60" cy="92.5" r="2.2" fill="$rim" stroke="none"/></g>'
       : '${spec.blush ? '<g fill="#FB7185" opacity="0.4"><ellipse cx="44" cy="89" rx="4" ry="2.4"/><ellipse cx="76" cy="89" rx="4" ry="2.4"/></g>' : ''}'
           '${_eyes(spec.eyes, accent)}${_mouth(spec.mouth)}${_frontFeatures(spec)}';
 
@@ -309,10 +318,10 @@ class AvatarBubble extends StatelessWidget {
           gradient: RadialGradient(
             center: const Alignment(0, -0.24),
             colors: silhouette
-                ? const [Color(0xFF16243C), Color(0xFF0B1322)]
-                : const [Color(0xFF14365C), Color(0xFF081325)],
+                ? const [_kBubbleSilhouetteTop, _kBubbleSilhouetteBottom]
+                : const [_kBubbleActiveTop, _kBubbleActiveBottom],
           ),
-          border: Border.all(color: const Color(0xFF0B1120), width: 2),
+          border: Border.all(color: AppColors.background, width: 2),
         ),
         child: Center(
           child: AquaAvatar(

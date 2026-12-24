@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
-/// A floating "+N XP" reward that rises and fades — the same celebratory
-/// feedback used for quick-logging water. Self-contained via an [OverlayEntry]
-/// so any screen can trigger it with one call, no animation state to wire in.
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
+import '../../core/theme/app_text_styles.dart';
+
+/// Floating "+N XP" reward feedback rendered in the nearest [Overlay].
 ///
-/// ```dart
-/// XpRewardPopup.show(context, amount: 50, label: 'Cuộc Trò Chuyện Đầu Tiên');
-/// ```
+/// Uses XP purple tokens (`AppColors.xpPurpleLight`) and bundled typography.
+/// Respects [AppMotion.reduceMotion] by showing a stationary confirmation pill
+/// briefly without vertical travel.
 class XpRewardPopup {
   static void show(BuildContext context, {required int amount, String? label}) {
     final overlay = Overlay.maybeOf(context);
@@ -16,7 +20,11 @@ class XpRewardPopup {
       builder: (_) => _XpRewardOverlay(
         amount: amount,
         label: label,
-        onDone: entry.remove,
+        onDone: () {
+          if (entry.mounted) {
+            entry.remove();
+          }
+        },
       ),
     );
     overlay.insert(entry);
@@ -40,86 +48,118 @@ class _XpRewardOverlay extends StatefulWidget {
 
 class _XpRewardOverlayState extends State<_XpRewardOverlay>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1100),
-  );
-  late final Animation<double> _t = CurvedAnimation(
-    parent: _controller,
-    curve: Curves.easeOut,
-  );
+  AnimationController? _controller;
+  Animation<double>? _t;
+  Timer? _reducedMotionTimer;
+  bool _initialized = false;
 
   @override
-  void initState() {
-    super.initState();
-    _controller.addStatusListener((s) {
-      if (s == AnimationStatus.completed) widget.onDone();
-    });
-    _controller.forward();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+
+    if (AppMotion.reduceMotion(context)) {
+      _reducedMotionTimer = Timer(
+        const Duration(milliseconds: 900),
+        widget.onDone,
+      );
+    } else {
+      final controller = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 1100),
+      );
+      controller.addStatusListener((status) {
+        if (status == AnimationStatus.completed) {
+          widget.onDone();
+        }
+      });
+      _controller = controller;
+      _t = CurvedAnimation(parent: controller, curve: AppMotion.standardCurve);
+      controller.forward();
+    }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _reducedMotionTimer?.cancel();
+    _controller?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
+    final card = DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.surfaceLight,
+        borderRadius: AppRadius.pill,
+        border: Border.all(
+          color: AppColors.xpPurpleLight.withValues(alpha: 0.6),
+          width: 1,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.xs,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '+${widget.amount} XP',
+              style: AppTextStyles.headlineMedium.copyWith(
+                color: AppColors.xpPurpleLight,
+                fontFeatures: AppTextStyles.tabularFigures,
+              ),
+            ),
+            if (widget.label != null && widget.label!.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                widget.label!,
+                textAlign: TextAlign.center,
+                style: AppTextStyles.labelSmall.copyWith(
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+
+    final anim = _t;
+    if (anim == null) {
+      return Positioned(
+        top: size.height * 0.4,
+        left: AppSpacing.lg,
+        right: AppSpacing.lg,
+        child: IgnorePointer(
+          child: Semantics(
+            liveRegion: true,
+            label:
+                'Nhận ${widget.amount} XP${widget.label != null ? ', ${widget.label}' : ''}',
+            child: Center(child: card),
+          ),
+        ),
+      );
+    }
+
     return AnimatedBuilder(
-      animation: _t,
+      animation: anim,
       builder: (context, _) {
-        final v = _t.value;
-        // Fade in for the first 80%, then fade out quickly — float upward.
+        final v = anim.value;
         final opacity =
             (v < 0.8 ? v * 1.25 : (1.0 - v) * 5).clamp(0.0, 1.0).toDouble();
         return Positioned(
-          top: size.height * 0.42 - (v * 70),
-          left: 0,
-          right: 0,
+          top: size.height * 0.42 - (v * 56),
+          left: AppSpacing.lg,
+          right: AppSpacing.lg,
           child: IgnorePointer(
             child: Opacity(
               opacity: opacity,
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '+${widget.amount} XP',
-                      style: TextStyle(
-                        fontFamily: 'SF Pro Rounded',
-                        fontSize: 26,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFFFDE68A),
-                        shadows: [
-                          Shadow(
-                            color:
-                                const Color(0xFFFBBF24).withValues(alpha: 0.6),
-                            blurRadius: 14,
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (widget.label != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        widget.label!,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontFamily: 'SF Pro Text',
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                          shadows: [
-                            Shadow(color: Colors.black54, blurRadius: 8),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+              child: Center(child: card),
             ),
           ),
         );

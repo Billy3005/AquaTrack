@@ -1,9 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../features/auth/domain/entities/user.dart';
 import '../../../features/auth/presentation/providers/auth_providers.dart';
 import '../../../shared/storage/hive_storage_service.dart';
 import '../models/notification_models.dart';
 import 'friends_provider.dart';
+
+/// Current authenticated user exposed for the Friends feature so the weekly
+/// leaderboard can always highlight the user's own row.
+final friendsCurrentUserProvider = Provider<User?>((ref) {
+  return ref.watch(authStateProvider).currentUser;
+});
 
 /// Notifications inbox: reminders received + challenge invites/results.
 /// Watches auth state so switching accounts re-fetches for the new user

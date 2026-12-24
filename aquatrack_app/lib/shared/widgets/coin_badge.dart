@@ -1,208 +1,123 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
-import '../../core/constants/app_text_styles.dart';
 
-/// Shared CoinBadge component - displays coin amount with tap to shop navigation
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
+import '../../core/theme/app_text_styles.dart';
+
+/// Shared compact coin balance pill that opens `/shop` on tap.
+///
+/// Maintains a 48 dp accessible touch target, >= 12 px tabular numerals,
+/// visible keyboard focus, and respects [AppMotion.reduceMotion].
 class CoinBadge extends StatefulWidget {
   final int amount;
   final double? size;
   final bool showPlusButton;
+  final VoidCallback? onTap;
 
   const CoinBadge({
     super.key,
     required this.amount,
     this.size,
     this.showPlusButton = false,
+    this.onTap,
   });
 
   @override
   State<CoinBadge> createState() => _CoinBadgeState();
 }
 
-class _CoinBadgeState extends State<CoinBadge>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _pressController;
-  late Animation<double> _scaleAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _pressController = AnimationController(
-      duration: const Duration(milliseconds: 100),
-      vsync: this,
-    );
-    _scaleAnimation = Tween<double>(begin: 1.0, end: 0.95).animate(
-      CurvedAnimation(parent: _pressController, curve: Curves.easeInOut),
-    );
-  }
-
-  @override
-  void dispose() {
-    _pressController.dispose();
-    super.dispose();
-  }
-
-  void _handleTapDown() {
-    _pressController.forward();
-    HapticFeedback.lightImpact();
-  }
-
-  void _handleTapUp() {
-    _pressController.reverse();
-  }
+class _CoinBadgeState extends State<CoinBadge> {
+  bool _focused = false;
 
   void _handleTap() {
-    context.push('/shop');
+    HapticFeedback.lightImpact();
+    if (widget.onTap != null) {
+      widget.onTap!();
+    } else {
+      context.push('/shop');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final coinSize = widget.size ?? 13.0;
-    final fontSize = (widget.size ?? 13.0) * 0.85;
-    final padding = EdgeInsets.fromLTRB(
-      coinSize * 0.46, // left
-      coinSize * 0.31, // top
-      widget.showPlusButton ? coinSize * 0.46 : coinSize * 0.69, // right
-      coinSize * 0.31, // bottom
-    );
+    final iconSize = (widget.size ?? 16.0).clamp(14.0, 24.0);
+    final fontSize = ((widget.size ?? 14.0) * 0.92).clamp(12.0, 18.0);
+    final formatted = _formatCoinCompact(widget.amount);
 
-    return AnimatedBuilder(
-      animation: _scaleAnimation,
-      builder: (context, child) {
-        return Transform.scale(
-          scale: _scaleAnimation.value,
-          child: GestureDetector(
-            onTapDown: (_) => _handleTapDown(),
-            onTapUp: (_) => _handleTapUp(),
-            onTapCancel: _handleTapUp,
-            onTap: _handleTap,
-            child: Container(
-              padding: padding,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color(0x2DFBBF24), // rgba(251,191,36,0.18)
-                    Color(0x0FF59E0B), // rgba(245,158,11,0.06)
-                  ],
-                ),
-                border: Border.all(
-                  color: const Color(0x73FBBF24), // rgba(251,191,36,0.45)
-                  width: 1,
-                ),
-                borderRadius: BorderRadius.circular(999),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.white.withOpacity(0.06),
-                    blurRadius: 0,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildCoinIcon(coinSize),
-                  SizedBox(width: coinSize * 0.38),
-                  Text(
-                    _formatAmount(widget.amount),
-                    style: AppTextStyles.caption.copyWith(
-                      fontSize: fontSize,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFFFDE68A),
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      letterSpacing: 0.01,
-                    ),
-                  ),
-                  if (widget.showPlusButton) ...[
-                    SizedBox(width: coinSize * 0.31),
-                    Container(
-                      width: coinSize * 0.92,
-                      height: coinSize * 0.92,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(999),
-                        color: Colors.white.withOpacity(0.1),
-                        border: Border.all(
-                          color: Colors.white.withOpacity(0.18),
-                          width: 0.5,
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.add,
-                        color: const Color(0xFFFDE68A),
-                        size: coinSize * 0.61,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildCoinIcon(double size) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        gradient: const RadialGradient(
-          center: Alignment(-0.35, -0.3),
-          radius: 0.75,
-          colors: [
-            Color(0xFFFEF3C7), // Light cream
-            Color(0xFFFBBF24), // Gold
-            Color(0xFFB45309), // Dark gold border
-          ],
-          stops: [0.0, 0.55, 1.0],
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: '${_formatCoinFull(widget.amount)} xu, mở cửa hàng',
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: AppSpacing.minTouchTarget,
+          minWidth: AppSpacing.minTouchTarget,
         ),
-        shape: BoxShape.circle,
-        border: Border.all(color: const Color(0xFF78350F), width: size * 0.046),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFFF59E0B).withOpacity(0.35),
-            blurRadius: size * 0.31,
-            offset: Offset(0, size * 0.15),
-          ),
-        ],
-      ),
-      child: Center(
-        child: Container(
-          width: size * 0.38,
-          height: size * 0.38,
-          decoration: const BoxDecoration(
-            gradient: RadialGradient(
-              center: Alignment(-0.2, -0.2),
-              radius: 0.8,
-              colors: [Color(0xFFFDE68A), Color(0xFFF59E0B)],
+        child: Center(
+          widthFactor: 1,
+          child: Material(
+            color: AppColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: AppRadius.pill,
+              side: BorderSide(
+                color: _focused
+                    ? AppColors.cyanLight
+                    : AppColors.warning.withValues(alpha: 0.45),
+                width: _focused ? 2 : 1,
+              ),
             ),
-            shape: BoxShape.circle,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: _handleTap,
+              onFocusChange: (value) => setState(() => _focused = value),
+              borderRadius: AppRadius.pill,
+              focusColor: AppColors.cyanLight.withValues(alpha: 0.16),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.xs,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.monetization_on_rounded,
+                      size: iconSize,
+                      color: AppColors.warning,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '$formatted xu',
+                      style: AppTextStyles.labelSmall.copyWith(
+                        fontSize: fontSize,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                        fontFeatures: AppTextStyles.tabularFigures,
+                      ),
+                    ),
+                    if (widget.showPlusButton) ...[
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.add_rounded,
+                        size: 16,
+                        color: AppColors.warning,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),
     );
-  }
-
-  String _formatAmount(int amount) {
-    if (amount >= 1000000) {
-      return '${(amount / 1000000).toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '')}M';
-    } else if (amount >= 1000) {
-      return '${(amount / 1000).toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '')}K';
-    } else {
-      return amount.toString().replaceAllMapped(
-            RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-            (match) => '${match[1]}.',
-          );
-    }
   }
 }
 
-/// Large CoinBadge variant for prominent display (like wallet cards)
-class LargeCoinBadge extends StatelessWidget {
+/// Larger coin balance row for prominent displays such as wallet or shop cards.
+class LargeCoinBadge extends StatefulWidget {
   final int amount;
   final VoidCallback? onTap;
   final String? subtitle;
@@ -215,106 +130,123 @@ class LargeCoinBadge extends StatelessWidget {
   });
 
   @override
+  State<LargeCoinBadge> createState() => _LargeCoinBadgeState();
+}
+
+class _LargeCoinBadgeState extends State<LargeCoinBadge> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap ?? () => context.push('/shop'),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color(0x29FBBF24), // rgba(251,191,36,0.16)
-              Color(0x0FF59E0B), // rgba(245,158,11,0.06)
-            ],
+    final fullAmount = _formatCoinFull(widget.amount);
+
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label:
+          '${widget.subtitle ?? 'Số dư hiện có'}: $fullAmount xu, mở cửa hàng',
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
+        child: Material(
+          color: AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: AppRadius.surfaceAll,
+            side: BorderSide(
+              color: _focused
+                  ? AppColors.cyanLight
+                  : AppColors.warning.withValues(alpha: 0.4),
+              width: _focused ? 2 : 1,
+            ),
           ),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: const Color(0x66FBBF24),
-          ), // rgba(251,191,36,0.4)
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(23),
-                  gradient: const RadialGradient(
-                    center: Alignment(-0.4, -0.4),
-                    colors: [Color(0xFFFEF3C7), Color(0xFFB45309)],
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFFF59E0B).withOpacity(0.45),
-                      blurRadius: 14,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.monetization_on,
-                  color: Color(0xFF451A03),
-                  size: 28,
-                ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onTap ?? () => context.push('/shop'),
+            onFocusChange: (value) => setState(() => _focused = value),
+            borderRadius: AppRadius.surfaceAll,
+            focusColor: AppColors.cyanLight.withValues(alpha: 0.14),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (subtitle != null)
-                      Text(
-                        subtitle!,
-                        style: AppTextStyles.caption.copyWith(
-                          color: const Color(0xFFFCD34D),
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 1.2,
-                        ),
-                      ),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: AppColors.warning.withValues(alpha: 0.14),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.monetization_on_rounded,
+                      color: AppColors.warning,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          _formatLargeAmount(amount),
-                          style: AppTextStyles.headingMedium.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 24,
+                        if (widget.subtitle != null)
+                          Text(
+                            widget.subtitle!,
+                            style: AppTextStyles.labelSmall.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                            softWrap: true,
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'xu',
-                          style: AppTextStyles.caption.copyWith(
-                            color: const Color(0xFFFDE68A),
-                            fontWeight: FontWeight.w600,
-                          ),
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          children: [
+                            Text(
+                              fullAmount,
+                              style: AppTextStyles.headlineLarge.copyWith(
+                                fontFeatures: AppTextStyles.tabularFigures,
+                              ),
+                            ),
+                            Text(
+                              'xu',
+                              style: AppTextStyles.titleSmall.copyWith(
+                                color: AppColors.warning,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.textSecondary,
+                    size: 20,
+                  ),
+                ],
               ),
-              Icon(
-                Icons.arrow_forward_ios,
-                color: const Color(0xFFFDE68A).withOpacity(0.6),
-                size: 16,
-              ),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
+}
 
-  String _formatLargeAmount(int amount) {
-    return amount.toString().replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (match) => '${match[1]}.',
-        );
+String _formatCoinCompact(int amount) {
+  if (amount >= 1000000) {
+    return '${(amount / 1000000).toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '')}M';
   }
+  if (amount >= 10000) {
+    return '${(amount / 1000).toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '')}K';
+  }
+  return _formatCoinFull(amount);
+}
+
+String _formatCoinFull(int amount) {
+  return amount.toString().replaceAllMapped(
+        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+        (match) => '${match[1]}.',
+      );
 }
