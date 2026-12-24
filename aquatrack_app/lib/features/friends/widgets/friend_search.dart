@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../shared/utils/friendly_error.dart';
 import '../../../shared/widgets/ui/ui.dart';
 import '../../avatars/data/avatar_catalog.dart';
 import '../../avatars/widgets/aqua_avatar.dart';
@@ -299,16 +300,16 @@ class _FriendSearchState extends ConsumerState<FriendSearch> {
       }
     } catch (e) {
       if (mounted && currentRequestId == _requestCounter) {
+        final msg = friendlyErrorMessage(
+          e,
+          fallback: 'Không thể tìm kiếm lúc này. Kiểm tra mạng và thử lại.',
+        );
         setState(() {
           _searchResults = const [];
           _isSearching = false;
-          _searchError =
-              'Không thể tìm kiếm lúc này. Kiểm tra mạng và thử lại.';
+          _searchError = msg;
         });
-        AppSnackBar.showError(
-          context,
-          'Lỗi tìm kiếm. Vui lòng thử lại.',
-        );
+        AppSnackBar.showError(context, msg);
       }
     }
   }
@@ -340,12 +341,15 @@ class _FriendSearchState extends ConsumerState<FriendSearch> {
           'Chưa thể gửi lời mời kết bạn. Vui lòng thử lại.',
         );
       }
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() => _sendingIds.remove(user.id));
       AppSnackBar.showError(
         context,
-        'Không thể gửi lời mời lúc này. Kiểm tra mạng và thử lại.',
+        friendlyErrorMessage(
+          e,
+          fallback: 'Không thể gửi lời mời lúc này. Kiểm tra mạng và thử lại.',
+        ),
       );
     }
   }

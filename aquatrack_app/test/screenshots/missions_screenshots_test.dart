@@ -38,7 +38,7 @@ Widget _wrap(QuestsState state, {double textScale = 1.0}) {
         );
       },
       home: MissionsScreenRedesign(
-        nowProvider: () => DateTime(2026, 5, 10, 14, 0),
+        nowProvider: () => DateTime(2026, 5, 8, 14, 30),
       ),
     ),
   );

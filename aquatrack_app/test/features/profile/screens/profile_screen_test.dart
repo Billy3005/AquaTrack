@@ -17,9 +17,34 @@ class _NoNetworkApiClient implements ApiClient {
 
   @override
   Future<ApiResponse<T>> get<T>(String endpoint,
-          {Map<String, dynamic>? queryParams,
-          T Function(dynamic)? fromJson}) async =>
-      _empty<T>();
+      {Map<String, dynamic>? queryParams,
+      T Function(dynamic)? fromJson}) async {
+    if (endpoint == '/users/profile') {
+      return ApiResponse<T>(
+        statusCode: 200,
+        message: 'ok',
+        data: <String, dynamic>{
+          'id': 'user_1',
+          'email': 'minh@example.com',
+          'username': 'minh_nguyen',
+          'full_name': 'Nguyễn Minh',
+          'avatar_id': 'giot_nuoc',
+          'daily_goal_ml': 2350,
+          'calculated_daily_goal_ml': 2350,
+          'weight': 68.0,
+          'height': 172,
+          'age': 28,
+          'gender': 'male',
+          'activity_level': 'moderate',
+          'job_type': 'office',
+          'coins': 500,
+          'level': 5,
+          'total_xp': 450,
+        } as T,
+      );
+    }
+    return _empty<T>();
+  }
 
   @override
   Future<ApiResponse<T>> post<T>(String endpoint,
@@ -81,8 +106,8 @@ void main() {
         ),
       );
 
-      // Wait for async loading
-      await tester.pump();
+      // Wait for async profile load to complete.
+      await tester.pumpAndSettle();
 
       // Act: Look for daily goal section
       final dailyGoalSection = find.textContaining('ml');

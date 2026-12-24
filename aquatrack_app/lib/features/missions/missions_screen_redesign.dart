@@ -56,19 +56,20 @@ class _MissionsScreenRedesignState
   }
 
   Future<void> _claim(String id) async {
-    final result = await ref.read(questsProvider.notifier).claim(id);
+    final outcome = await ref.read(questsProvider.notifier).claim(id);
     if (!mounted) return;
-    if (result == null) {
-      final err = ref.read(questsProvider).error;
+    if (outcome.status == ClaimOutcomeStatus.skippedInFlight) {
+      return;
+    }
+    if (outcome.status == ClaimOutcomeStatus.failed || outcome.result == null) {
       AppSnackBar.showError(
         context,
-        err != null && err.isNotEmpty
-            ? err
-            : 'Chưa thể nhận thưởng. Vui lòng thử lại.',
+        outcome.errorMessage ?? 'Chưa thể nhận thưởng. Vui lòng thử lại.',
       );
       return;
     }
 
+    final result = outcome.result!;
     if (id == 'weekly_bonus') {
       await showChestReward(context, coins: result.rewardCoin);
       return;
@@ -317,7 +318,7 @@ class _MissionsScreenRedesignState
         const SizedBox(height: AppSpacing.md),
       ],
       if (data.weekStrip.isNotEmpty) ...[
-        MissionsWeekStrip(days: data.weekStrip),
+        MissionsWeekStrip(days: data.weekStrip, now: now),
         const SizedBox(height: AppSpacing.xl),
       ],
       ..._buildQuestGroups(others, claimingId),

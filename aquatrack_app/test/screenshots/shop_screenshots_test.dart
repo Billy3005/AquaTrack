@@ -4,7 +4,6 @@ library;
 import 'dart:async';
 
 import 'package:aquatrack_app/core/theme/app_theme.dart';
-import 'package:aquatrack_app/features/avatars/data/avatar_catalog.dart';
 import 'package:aquatrack_app/features/profile/providers/profile_provider.dart';
 import 'package:aquatrack_app/features/shop/providers/shop_providers.dart';
 import 'package:aquatrack_app/features/shop/shop_screen.dart';
@@ -26,7 +25,6 @@ Widget _wrap({
   required ProfileState profile,
   AsyncValue<StreakFreezeStatus> freezeStatus =
       const AsyncValue.data(StreakFreezeStatus(owned: false, price: 300)),
-  List<AquaAvatarSpec>? catalogOverride,
   double textScale = 1.0,
 }) {
   return ProviderScope(
@@ -55,7 +53,7 @@ Widget _wrap({
           child: child!,
         );
       },
-      home: ShopScreen(catalogOverride: catalogOverride),
+      home: const ShopScreen(),
     ),
   );
 }
@@ -71,12 +69,11 @@ void main() {
       filename: 'shop_loading_412x915.png',
       child: _wrap(
         profile: const ProfileState(
-          userName: 'minh',
+          userName: '',
           selectedAvatar: 'giot_nuoc',
-          dailyGoalMl: 2350,
-          coins: 450,
+          dailyGoalMl: 0,
+          isLoaded: false,
         ),
-        freezeStatus: const AsyncValue.loading(),
       ),
     );
   });
@@ -87,28 +84,29 @@ void main() {
       filename: 'shop_error_412x915.png',
       child: _wrap(
         profile: const ProfileState(
-          userName: 'minh',
+          userName: '',
           selectedAvatar: 'giot_nuoc',
-          dailyGoalMl: 2350,
-          coins: 450,
+          dailyGoalMl: 0,
+          isLoaded: false,
+          loadFailed: true,
         ),
-        freezeStatus: AsyncValue.error(Exception('offline'), StackTrace.empty),
       ),
     );
   });
 
-  testWidgets('shop empty 412x915', (tester) async {
+  testWidgets('shop freeze error 412x915', (tester) async {
     await renderAndSaveScreenshot(
       tester,
-      filename: 'shop_empty_412x915.png',
+      filename: 'shop_freeze_error_412x915.png',
       child: _wrap(
         profile: const ProfileState(
           userName: 'minh',
           selectedAvatar: 'giot_nuoc',
           dailyGoalMl: 2350,
-          coins: 120,
+          coins: 450,
+          isLoaded: true,
         ),
-        catalogOverride: const [],
+        freezeStatus: AsyncValue.error(Exception('offline'), StackTrace.empty),
       ),
     );
   });
@@ -125,6 +123,7 @@ void main() {
           coins: 450,
           currentLevel: 7,
           ownedAvatars: ['dong_chay'],
+          isLoaded: true,
         ),
       ),
     );
@@ -141,6 +140,7 @@ void main() {
           dailyGoalMl: 2350,
           coins: 120,
           currentLevel: 4,
+          isLoaded: true,
         ),
       ),
     );
@@ -158,6 +158,7 @@ void main() {
           dailyGoalMl: 2350,
           coins: 450,
           currentLevel: 7,
+          isLoaded: true,
         ),
         textScale: 1.3,
       ),

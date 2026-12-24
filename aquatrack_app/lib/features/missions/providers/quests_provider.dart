@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/app_providers.dart';
 import '../../../core/network/api_client.dart';
+import '../../../shared/utils/friendly_error.dart';
 import '../models/quest.dart';
 
 class ClaimResult {
@@ -14,6 +15,31 @@ class ClaimResult {
         rewardCoin: (json['reward_coin'] as num?)?.toInt() ?? 0,
         rewardXp: (json['reward_xp'] as num?)?.toInt() ?? 0,
       );
+}
+
+/// Outcome of calling [QuestsNotifier.claim], distinguishing a skipped
+/// duplicate tap from a real server/network failure.
+enum ClaimOutcomeStatus { claimed, skippedInFlight, failed }
+
+class ClaimOutcome {
+  final ClaimOutcomeStatus status;
+  final ClaimResult? result;
+  final String? errorMessage;
+
+  const ClaimOutcome._({
+    required this.status,
+    this.result,
+    this.errorMessage,
+  });
+
+  const ClaimOutcome.claimed(ClaimResult result)
+      : this._(status: ClaimOutcomeStatus.claimed, result: result);
+
+  const ClaimOutcome.skippedInFlight()
+      : this._(status: ClaimOutcomeStatus.skippedInFlight);
+
+  const ClaimOutcome.failed(String message)
+      : this._(status: ClaimOutcomeStatus.failed, errorMessage: message);
 }
 
 /// State for the missions screen.
@@ -53,6 +79,11 @@ class QuestsNotifier extends StateNotifier<QuestsState> {
 
   final ApiClient? _api;
 
+  static const String _loadFallback =
+      'Không tải được nhiệm vụ. Kiểm tra kết nối mạng rồi thử lại.';
+  static const String _claimFallback =
+      'Chưa thể nhận thưởng lúc này. Vui lòng thử lại.';
+
   Future<void> load() async {
     final api = _api;
     if (api == null) return;
@@ -65,19 +96,30 @@ class QuestsNotifier extends StateNotifier<QuestsState> {
       if (res.isSuccess && res.data != null) {
         state = state.copyWith(data: res.data, isLoading: false);
       } else {
-        state = state.copyWith(isLoading: false, error: res.message);
+        final msg = isUserFacingVietnameseMessage(res.message)
+            ? res.message.trim()
+            : _loadFallback;
+        state = state.copyWith(isLoading: false, error: msg);
       }
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      state = state.copyWith(
+        isLoading: false,
+        error: friendlyErrorMessage(e, fallback: _loadFallback),
+      );
     }
   }
 
   /// Claim a Done quest's reward, then refresh so progress/balances update.
-  /// Guards against rapid double-taps while a claim is already in flight.
-  /// Returns [ClaimResult] with coins/xp on success, null on failure or skip.
-  Future<ClaimResult?> claim(String questId) async {
+  /// Returns [ClaimOutcome.skippedInFlight] when a claim is already in flight
+  /// so rapid double-taps do not display an error message.
+  Future<ClaimOutcome> claim(String questId) async {
     final api = _api;
-    if (api == null || state.claimingId != null) return null;
+    if (state.claimingId != null) {
+      return const ClaimOutcome.skippedInFlight();
+    }
+    if (api == null) {
+      return const ClaimOutcome.failed(_claimFallback);
+    }
     state = state.copyWith(claimingId: questId, clearError: true);
     try {
       final res = await api.post<ClaimResult>(
@@ -88,13 +130,17 @@ class QuestsNotifier extends StateNotifier<QuestsState> {
       if (res.isSuccess && res.data != null) {
         await load();
         state = state.copyWith(clearClaiming: true);
-        return res.data;
+        return ClaimOutcome.claimed(res.data!);
       }
-      state = state.copyWith(clearClaiming: true, error: res.message);
-      return null;
+      final msg = isUserFacingVietnameseMessage(res.message)
+          ? res.message.trim()
+          : _claimFallback;
+      state = state.copyWith(clearClaiming: true, error: msg);
+      return ClaimOutcome.failed(msg);
     } catch (e) {
-      state = state.copyWith(clearClaiming: true, error: e.toString());
-      return null;
+      final msg = friendlyErrorMessage(e, fallback: _claimFallback);
+      state = state.copyWith(clearClaiming: true, error: msg);
+      return ClaimOutcome.failed(msg);
     }
   }
 }

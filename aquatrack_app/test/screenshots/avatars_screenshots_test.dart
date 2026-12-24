@@ -3,7 +3,6 @@ library;
 
 import 'package:aquatrack_app/core/theme/app_theme.dart';
 import 'package:aquatrack_app/features/avatars/avatar_collection_screen.dart';
-import 'package:aquatrack_app/features/avatars/data/avatar_catalog.dart';
 import 'package:aquatrack_app/features/profile/providers/profile_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,9 +20,6 @@ class _ScreenshotAvatarProfileNotifier extends ProfileNotifier {
 
 Widget _wrap({
   required ProfileState profile,
-  bool isLoading = false,
-  String? errorMessage,
-  List<AquaAvatarSpec>? catalogOverride,
   double textScale = 1.0,
 }) {
   return ProviderScope(
@@ -45,11 +41,7 @@ Widget _wrap({
           child: child!,
         );
       },
-      home: AvatarCollectionScreen(
-        isLoading: isLoading,
-        errorMessage: errorMessage,
-        catalogOverride: catalogOverride,
-      ),
+      home: const AvatarCollectionScreen(),
     ),
   );
 }
@@ -65,12 +57,11 @@ void main() {
       filename: 'avatars_loading_412x915.png',
       child: _wrap(
         profile: const ProfileState(
-          userName: 'minh',
+          userName: '',
           selectedAvatar: 'giot_nuoc',
-          dailyGoalMl: 2350,
-          coins: 1240,
+          dailyGoalMl: 0,
+          isLoaded: false,
         ),
-        isLoading: true,
       ),
     );
   });
@@ -81,33 +72,17 @@ void main() {
       filename: 'avatars_error_412x915.png',
       child: _wrap(
         profile: const ProfileState(
-          userName: 'minh',
+          userName: '',
           selectedAvatar: 'giot_nuoc',
-          dailyGoalMl: 2350,
-          coins: 1240,
+          dailyGoalMl: 0,
+          isLoaded: false,
+          loadFailed: true,
         ),
-        errorMessage: 'Không thể kết nối máy chủ. Kiểm tra mạng và thử lại.',
       ),
     );
   });
 
-  testWidgets('avatars empty 412x915', (tester) async {
-    await renderAndSaveScreenshot(
-      tester,
-      filename: 'avatars_empty_412x915.png',
-      child: _wrap(
-        profile: const ProfileState(
-          userName: 'minh',
-          selectedAvatar: 'giot_nuoc',
-          dailyGoalMl: 2350,
-          coins: 1240,
-        ),
-        catalogOverride: const [],
-      ),
-    );
-  });
-
-  testWidgets('avatars full 412x915', (tester) async {
+  testWidgets('avatars full 3-column 412x915', (tester) async {
     await renderAndSaveScreenshot(
       tester,
       filename: 'avatars_full_412x915.png',
@@ -119,6 +94,7 @@ void main() {
           coins: 1240,
           currentLevel: 5,
           ownedAvatars: ['dong_chay'],
+          isLoaded: true,
         ),
       ),
     );
@@ -136,6 +112,7 @@ void main() {
           coins: 1240,
           currentLevel: 5,
           ownedAvatars: ['dong_chay'],
+          isLoaded: true,
         ),
       ),
       afterPump: (tester) async {
@@ -158,6 +135,7 @@ void main() {
           coins: 1240,
           currentLevel: 5,
           ownedAvatars: ['dong_chay'],
+          isLoaded: true,
         ),
         textScale: 1.3,
       ),

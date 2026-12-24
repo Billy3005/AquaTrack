@@ -5,11 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../shared/utils/friendly_error.dart';
 import '../../shared/widgets/coin_badge.dart';
 import '../../shared/widgets/ui/ui.dart';
 import '../profile/providers/profile_provider.dart';
 import 'models/friend_model.dart';
-import 'models/social_failure.dart';
 import 'models/suggested_friend.dart';
 import 'providers/friends_provider.dart';
 import 'providers/notifications_provider.dart';
@@ -91,10 +91,13 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _remindingFriends.remove(friend.id));
-      final msg = e is SocialFailure
-          ? e.message
-          : 'Không thể gửi nhắc nhở lúc này. Vui lòng thử lại.';
-      AppSnackBar.showError(context, msg);
+      AppSnackBar.showError(
+        context,
+        friendlyErrorMessage(
+          e,
+          fallback: 'Không thể gửi nhắc nhở lúc này. Vui lòng thử lại.',
+        ),
+      );
     }
   }
 
@@ -115,10 +118,13 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
       ref.invalidate(notificationsProvider);
     } catch (e) {
       if (!mounted) return;
-      final msg = e is SocialFailure
-          ? e.message
-          : 'Không thể tặng xu lúc này. Vui lòng thử lại.';
-      AppSnackBar.showError(context, msg);
+      AppSnackBar.showError(
+        context,
+        friendlyErrorMessage(
+          e,
+          fallback: 'Không thể tặng xu lúc này. Vui lòng thử lại.',
+        ),
+      );
     }
   }
 
@@ -253,10 +259,13 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _sendingSuggestionIds.remove(suggestion.id));
-      final msg = e is SocialFailure
-          ? e.message
-          : 'Không thể gửi lời mời lúc này. Vui lòng thử lại.';
-      AppSnackBar.showError(context, msg);
+      AppSnackBar.showError(
+        context,
+        friendlyErrorMessage(
+          e,
+          fallback: 'Không thể gửi lời mời lúc này. Vui lòng thử lại.',
+        ),
+      );
     }
   }
 
@@ -264,7 +273,8 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
   Widget build(BuildContext context) {
     final friendsAsync = ref.watch(friendsNotifierProvider);
     final profile = ref.watch(profileNotifierProvider);
-    final coins = profile.coins;
+    final coins = profile.isLoaded ? profile.coins : null;
+    final coinsLoading = !profile.isLoaded && !profile.loadFailed;
     final unreadCount = ref.watch(unreadNotificationsCountProvider);
     final currentUser = ref.watch(friendsCurrentUserProvider);
     final currentUserName = (currentUser?.fullName?.trim().isNotEmpty == true)
@@ -284,11 +294,16 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
       backgroundColor: AppColors.background,
       body: SafeArea(
         child: friendsAsync.when(
-          loading: () => _buildLoadingBody(coins, unreadCount),
+          loading: () => _buildLoadingBody(coins, coinsLoading, unreadCount),
           error: (error, _) => _buildErrorBody(
             coins,
+            coinsLoading,
             unreadCount,
-            error.toString(),
+            friendlyErrorMessage(
+              error,
+              fallback:
+                  'Không tải được danh sách bạn bè. Kiểm tra kết nối mạng rồi thử lại.',
+            ),
           ),
           data: (friendsState) {
             if (friendsState.error != null &&
@@ -296,8 +311,11 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
                 friendsState.pendingRequests.isEmpty) {
               return _buildErrorBody(
                 coins,
+                coinsLoading,
                 unreadCount,
-                friendsState.error!,
+                isUserFacingVietnameseMessage(friendsState.error)
+                    ? friendsState.error!
+                    : 'Không tải được danh sách bạn bè. Kiểm tra kết nối mạng rồi thử lại.',
               );
             }
             return RefreshIndicator(
@@ -315,6 +333,7 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
                 children: [
                   _buildHeader(
                     coins,
+                    coinsLoading,
                     unreadCount,
                     showQuickActions: friendsState.friends.isNotEmpty,
                   ),
@@ -383,7 +402,8 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
   }
 
   Widget _buildHeader(
-    int coins,
+    int? coins,
+    bool coinsLoading,
     int unreadCount, {
     bool showQuickActions = true,
   }) {
@@ -407,7 +427,14 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
                 runSpacing: AppSpacing.xs,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  CoinBadge(amount: coins),
+                  if (coins != null)
+                    CoinBadge(amount: coins)
+                  else if (coinsLoading)
+                    const AppSkeleton(
+                      width: 84,
+                      height: 36,
+                      borderRadius: AppRadius.pill,
+                    ),
                   _NotificationsBellButton(
                     unreadCount: unreadCount,
                     onTap: _openNotifications,
@@ -429,7 +456,7 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
                 onPressed: _openSearch,
               ),
               AppButton.secondary(
-                label: 'Mời mã',
+                label: 'Mời bằng mã',
                 icon: Icons.share_outlined,
                 onPressed: _openInvite,
               ),
@@ -482,7 +509,7 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
     );
   }
 
-  Widget _buildLoadingBody(int coins, int unreadCount) {
+  Widget _buildLoadingBody(int? coins, bool coinsLoading, int unreadCount) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -491,7 +518,7 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
         AppSpacing.xxl,
       ),
       children: [
-        _buildHeader(coins, unreadCount),
+        _buildHeader(coins, coinsLoading, unreadCount),
         const SizedBox(height: AppSpacing.lg),
         const AppSkeleton(width: 160, height: 22),
         const SizedBox(height: AppSpacing.sm),
@@ -506,9 +533,12 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
     );
   }
 
-  Widget _buildErrorBody(int coins, int unreadCount, String error) {
-    final cleanMessage =
-        error.replaceFirst(RegExp(r'^Exception:\s*'), '').trim();
+  Widget _buildErrorBody(
+    int? coins,
+    bool coinsLoading,
+    int unreadCount,
+    String error,
+  ) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -517,12 +547,12 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
         AppSpacing.xxl,
       ),
       children: [
-        _buildHeader(coins, unreadCount),
+        _buildHeader(coins, coinsLoading, unreadCount),
         const SizedBox(height: AppSpacing.xl),
         AppErrorState(
           title: 'Không tải được danh sách bạn bè',
-          message: cleanMessage.isNotEmpty
-              ? cleanMessage
+          message: error.isNotEmpty
+              ? error
               : 'Kiểm tra kết nối mạng rồi thử tải lại.',
           onRetry: () => ref.read(friendsNotifierProvider.notifier).refresh(),
         ),

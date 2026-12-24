@@ -236,10 +236,18 @@ class _LargeCoinBadgeState extends State<LargeCoinBadge> {
 
 String _formatCoinCompact(int amount) {
   if (amount >= 1000000) {
-    return '${(amount / 1000000).toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '')}M';
+    final text = (amount / 1000000)
+        .toStringAsFixed(1)
+        .replaceAll(RegExp(r'\.0$'), '')
+        .replaceAll('.', ',');
+    return '${text}M';
   }
   if (amount >= 10000) {
-    return '${(amount / 1000).toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '')}K';
+    final text = (amount / 1000)
+        .toStringAsFixed(1)
+        .replaceAll(RegExp(r'\.0$'), '')
+        .replaceAll('.', ',');
+    return '${text}K';
   }
   return _formatCoinFull(amount);
 }

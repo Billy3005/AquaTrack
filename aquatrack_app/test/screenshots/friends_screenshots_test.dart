@@ -37,6 +37,7 @@ class _ScreenshotProfileNotifier extends ProfileNotifier {
         selectedAvatar: 'water_drop',
         dailyGoalMl: 2350,
         coins: coins,
+        isLoaded: true,
       );
 }
 

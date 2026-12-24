@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
@@ -41,6 +40,39 @@ class _FakeApi implements ApiClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FakeProfileGetApi implements ApiClient {
+  @override
+  Future<ApiResponse<T>> get<T>(
+    String endpoint, {
+    Map<String, dynamic>? queryParams,
+    T Function(dynamic)? fromJson,
+  }) async {
+    return ApiResponse<T>(
+      statusCode: 200,
+      message: 'ok',
+      data: <String, dynamic>{
+        'id': 'user_1',
+        'email': 'minh@example.com',
+        'username': 'minh_nguyen',
+        'full_name': 'Nguyễn Minh',
+        'avatar_id': 'giot_nuoc',
+        'daily_goal_ml': 2350,
+        'calculated_daily_goal_ml': 2350,
+        'weight': 68.0,
+        'height': 172,
+        'age': 28,
+        'gender': 'male',
+        'coins': 420,
+        'level': 4,
+        'total_xp': 300,
+      } as T,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// Test ProfileProvider backend integration behavior
 /// Focus: Testing behavior - does provider support real user data loading?
 void main() {
@@ -64,26 +96,26 @@ void main() {
   });
 
   group('ProfileProvider Backend Integration', () {
-    test('loads user data from backend when available', () {
-      // Arrange: Create provider container
-      final container = ProviderContainer();
+    test('loads user data from backend when available', () async {
+      final api = _FakeProfileGetApi();
+      final container = ProviderContainer(
+        overrides: [apiClientProvider.overrideWithValue(api)],
+      );
+      addTearDown(container.dispose);
 
-      // Act: Read profile state (will use backend if authenticated)
+      // Before the backend responds, no fake default goal (2000 ml) is shown.
+      final initial = container.read(profileNotifierProvider);
+      expect(initial.isLoaded, isFalse);
+      expect(initial.dailyGoalMl, 0);
+
+      // Wait for real backend profile response to settle.
+      await container.read(profileNotifierProvider.notifier).refreshProfile();
       final profile = container.read(profileNotifierProvider);
 
-      // Assert: Verify behavior - either loads from backend or fallback
-      // If authenticated: loads real data
-      // If not authenticated: uses fallback values
-      expect(profile.userName, isNotNull);
-      expect(profile.dailyGoalMl, greaterThan(0));
-
-      // Verify daily goal is computed (not hardcoded 2000)
-      // Should be calculated_daily_goal_ml from backend or fallback
-      debugPrint(
-          'Profile loaded - User: ${profile.userName}, Goal: ${profile.dailyGoalMl}ml');
-
-      // Cleanup
-      container.dispose();
+      expect(profile.isLoaded, isTrue);
+      expect(profile.userName, 'minh_nguyen');
+      expect(profile.displayName, 'Nguyễn Minh');
+      expect(profile.dailyGoalMl, 2350);
     });
 
     test('updateDailyGoal method removed - daily goal is computed only', () {

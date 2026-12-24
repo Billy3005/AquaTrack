@@ -263,6 +263,7 @@ Widget _buildFriendsHarness({
   _FakeSocialService? socialService,
   AsyncValue<List<SuggestedFriend>>? suggestions,
   int coins = 1240,
+  bool profileLoaded = true,
   int unreadCount = 2,
   double textScale = 1.0,
   bool disableAnimations = true,
@@ -280,6 +281,7 @@ Widget _buildFriendsHarness({
             selectedAvatar: 'water_drop',
             dailyGoalMl: 2350,
             coins: coins,
+            isLoaded: profileLoaded,
           ),
         ),
       ),
@@ -330,6 +332,7 @@ void main() {
       verify: (tester, size, scale) async {
         expect(find.text('Bạn bè'), findsOneWidget);
         expect(find.text('Thêm bạn'), findsOneWidget);
+        expect(find.text('Mời bằng mã'), findsOneWidget);
         expect(find.text('Bảng xếp hạng tuần'), findsOneWidget);
       },
     );
@@ -341,7 +344,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    // Loading state
+    // Loading state + unloaded profile must NOT show "0 xu"
     await tester.pumpWidget(
       KeyedSubtree(
         key: const ValueKey('friends_loading'),
@@ -349,12 +352,33 @@ void main() {
           friendsNotifier: _StubFriendsNotifier(
             () => Completer<FriendsState>().future,
           ),
+          coins: 0,
+          profileLoaded: false,
         ),
       ),
     );
     await tester.pump(const Duration(milliseconds: 50));
     expect(tester.takeException(), isNull);
     expect(find.text('Bảng xếp hạng tuần'), findsNothing);
+    expect(find.text('0 xu'), findsNothing);
+
+    // Offline with no cache returns error state (FriendsState with error), not empty
+    await tester.pumpWidget(
+      KeyedSubtree(
+        key: const ValueKey('friends_offline_error'),
+        child: _buildFriendsHarness(
+          friendsNotifier: _StubFriendsNotifier(
+            () async => const FriendsState(
+              error:
+                  'Không tải được danh sách bạn bè. Kiểm tra kết nối mạng rồi thử lại.',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Không tải được danh sách bạn bè'), findsOneWidget);
+    expect(find.text('Thử lại'), findsOneWidget);
 
     // Error state + retry
     final errorNotifier = _StubFriendsNotifier(

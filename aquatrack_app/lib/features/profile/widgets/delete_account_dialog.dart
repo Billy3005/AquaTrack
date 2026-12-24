@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/constants/app_colors.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_text_styles.dart';
+import '../../../shared/widgets/ui/ui.dart';
 
 /// Confirmation for permanent account deletion.
 ///
-/// Requires typing XOÁ rather than tapping a red button. This action cannot be
-/// undone and there is no reactivation path, so the cost of an accidental tap
-/// is the user's entire history — a typing gate is proportionate here even
-/// though it would be friction anywhere else.
+/// Requires typing XOÁ rather than tapping a red button so an accidental tap
+/// cannot erase the user's account and history.
 class DeleteAccountDialog extends StatefulWidget {
   const DeleteAccountDialog({super.key});
 
@@ -40,84 +41,67 @@ class DeleteAccountDialogState extends State<DeleteAccountDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: AppColors.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Text(
-        'Xoá tài khoản vĩnh viễn?',
-        style: TextStyle(
-          color: AppColors.textPrimary,
-          fontSize: 17,
-          fontWeight: FontWeight.w700,
+      shape: const RoundedRectangleBorder(
+        borderRadius: AppRadius.surfaceAll,
+        side: BorderSide(color: AppColors.borderColor),
+      ),
+      title: const Text(
+        'Xóa tài khoản vĩnh viễn?',
+        style: AppTextStyles.headlineSmall,
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Toàn bộ dữ liệu sẽ bị xóa khỏi máy chủ và không thể khôi phục:\n\n'
+              '- Lịch sử uống nước và thống kê\n'
+              '- Cấp độ, XP, thành tựu và ảnh đại diện đã mở\n'
+              '- Bạn bè, thử thách và lịch sử trò chuyện\n\n'
+              'Đây không phải tạm khoá, không có cách nào lấy lại tài khoản này.',
+              style: AppTextStyles.bodyMedium,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            const Text(
+              'Nhập $_phrase để xác nhận',
+              style: AppTextStyles.labelLarge,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              textCapitalization: TextCapitalization.characters,
+              style: AppTextStyles.inputText,
+              decoration: const InputDecoration(
+                hintText: _phrase,
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: AppRadius.surfaceAll,
+                  borderSide: BorderSide(color: AppColors.error, width: 1.5),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Toàn bộ dữ liệu sẽ bị xoá khỏi máy chủ và không thể khôi phục:\n\n'
-            '• Lịch sử uống nước và thống kê\n'
-            '• Cấp độ, XP, thành tựu và avatar đã mở\n'
-            '• Bạn bè, thử thách và lịch sử trò chuyện với AI Coach\n\n'
-            'Đây không phải tạm khoá — không có cách nào lấy lại tài khoản này.',
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 13,
-              height: 1.5,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Gõ $_phrase để xác nhận',
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            textCapitalization: TextCapitalization.characters,
-            style: TextStyle(color: AppColors.textPrimary, fontSize: 15),
-            decoration: InputDecoration(
-              isDense: true,
-              filled: true,
-              fillColor: AppColors.background,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: AppColors.surfaceLight),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: Color(0xFFEF4444)),
-              ),
-            ),
-          ),
-        ],
-      ),
       actions: [
-        TextButton(
+        AppButton.text(
+          label: 'Giữ tài khoản',
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(
-            'Giữ tài khoản',
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
         ),
         TextButton(
           onPressed: _matches ? () => Navigator.of(context).pop(true) : null,
           style: TextButton.styleFrom(
-            foregroundColor: const Color(0xFFFCA5A5),
-            disabledForegroundColor: AppColors.textSecondary.withOpacity(0.35),
+            minimumSize: const Size(
+              AppSpacing.minTouchTarget,
+              AppSpacing.minTouchTarget,
+            ),
+            foregroundColor: AppColors.error,
+            disabledForegroundColor: AppColors.disabled,
           ),
           child: const Text(
             'Xoá vĩnh viễn',
-            style: TextStyle(fontWeight: FontWeight.w700),
+            style: AppTextStyles.labelLarge,
           ),
         ),
       ],

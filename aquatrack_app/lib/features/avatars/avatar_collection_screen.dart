@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../shared/utils/friendly_error.dart';
 import '../../shared/widgets/coin_badge.dart';
 import '../../shared/widgets/ui/ui.dart';
 import '../profile/providers/profile_provider.dart';
@@ -44,49 +45,20 @@ String formatAvatarUnlockHint(AquaAvatarSpec spec) {
 /// Bộ sưu tập ảnh đại diện — lists all water-spirit forms grouped by tier with
 /// clear owned / equipped / locked indicators (icon + text, never color alone),
 /// one quiet progress waterline, and a detail sheet for equipping or buying.
+///
+/// Loading and error states are driven directly from [profileNotifierProvider]
+/// (`isLoaded` / `loadFailed`).
 class AvatarCollectionScreen extends ConsumerWidget {
-  final bool isLoading;
-  final String? errorMessage;
-  final VoidCallback? onRetry;
-  final List<AquaAvatarSpec>? catalogOverride;
-
-  const AvatarCollectionScreen({
-    super.key,
-    this.isLoading = false,
-    this.errorMessage,
-    this.onRetry,
-    this.catalogOverride,
-  });
+  const AvatarCollectionScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(profileNotifierProvider);
-    final catalog = catalogOverride ?? kAvatarCatalog;
-    final equipped = avatarSpecOrDefault(profile.selectedAvatar);
-
-    AvatarOwnership stateOf(AquaAvatarSpec spec) => avatarOwnership(
-          spec,
-          level: profile.currentLevel,
-          longestStreak: profile.longestStreak,
-          ownedAvatars: profile.ownedAvatars,
-          equippedId: profile.selectedAvatar,
-        );
-
-    final ownedCount =
-        catalog.where((a) => stateOf(a) != AvatarOwnership.locked).length;
 
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
-        child: _buildBody(
-          context,
-          ref,
-          profile: profile,
-          catalog: catalog,
-          equipped: equipped,
-          ownedCount: ownedCount,
-          stateOf: stateOf,
-        ),
+        child: _buildBody(context, ref, profile: profile),
       ),
     );
   }
@@ -95,12 +67,8 @@ class AvatarCollectionScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref, {
     required ProfileState profile,
-    required List<AquaAvatarSpec> catalog,
-    required AquaAvatarSpec equipped,
-    required int ownedCount,
-    required AvatarOwnership Function(AquaAvatarSpec) stateOf,
   }) {
-    if (isLoading) {
+    if (!profile.isLoaded && !profile.loadFailed) {
       return ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,
@@ -122,7 +90,7 @@ class AvatarCollectionScreen extends ConsumerWidget {
       );
     }
 
-    if (errorMessage != null && errorMessage!.isNotEmpty) {
+    if (!profile.isLoaded && profile.loadFailed) {
       return ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,
@@ -131,21 +99,31 @@ class AvatarCollectionScreen extends ConsumerWidget {
           AppSpacing.xxl,
         ),
         children: [
-          AppScreenHeader(
-            title: 'Bộ sưu tập',
-            trailing: CoinBadge(amount: profile.coins),
-          ),
+          const AppScreenHeader(title: 'Bộ sưu tập'),
           const SizedBox(height: AppSpacing.xl),
           AppErrorState(
             title: 'Không tải được bộ sưu tập',
-            message: errorMessage!,
-            onRetry: onRetry ??
-                () =>
-                    ref.read(profileNotifierProvider.notifier).refreshProfile(),
+            message: 'Kiểm tra kết nối mạng rồi thử tải lại.',
+            onRetry: () =>
+                ref.read(profileNotifierProvider.notifier).refreshProfile(),
           ),
         ],
       );
     }
+
+    const catalog = kAvatarCatalog;
+    final equipped = avatarSpecOrDefault(profile.selectedAvatar);
+
+    AvatarOwnership stateOf(AquaAvatarSpec spec) => avatarOwnership(
+          spec,
+          level: profile.currentLevel,
+          longestStreak: profile.longestStreak,
+          ownedAvatars: profile.ownedAvatars,
+          equippedId: profile.selectedAvatar,
+        );
+
+    final ownedCount =
+        catalog.where((a) => stateOf(a) != AvatarOwnership.locked).length;
 
     final mediaWidth = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
@@ -176,29 +154,20 @@ class AvatarCollectionScreen extends ConsumerWidget {
           ),
         ],
         const SizedBox(height: AppSpacing.md),
-        if (catalog.isNotEmpty) ...[
-          _EquippedSummarySurface(
-            equipped: equipped,
-            ownedCount: ownedCount,
-            total: catalog.length,
+        _EquippedSummarySurface(
+          equipped: equipped,
+          ownedCount: ownedCount,
+          total: catalog.length,
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        for (final tier in kTierOrder)
+          ..._buildTierSection(
+            context,
+            ref,
+            tier: tier,
+            catalog: catalog,
+            stateOf: stateOf,
           ),
-          const SizedBox(height: AppSpacing.xl),
-        ],
-        if (catalog.isEmpty)
-          const AppEmptyState(
-            icon: Icons.collections_outlined,
-            title: 'Chưa có ảnh đại diện nào',
-            message: 'Bộ sưu tập ảnh đại diện sẽ sớm được cập nhật tại đây.',
-          )
-        else
-          for (final tier in kTierOrder)
-            ..._buildTierSection(
-              context,
-              ref,
-              tier: tier,
-              catalog: catalog,
-              stateOf: stateOf,
-            ),
         const SizedBox(height: AppSpacing.sm),
         Text(
           'Giao diện và khung ảnh đại diện đang được phát triển và sẽ sớm ra mắt.',
@@ -371,12 +340,15 @@ class _ResponsiveAvatarGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final int columns;
-        if (width >= 600) {
+        if (screenWidth >= 360 && textScale <= 1.15) {
+          columns = 3;
+        } else if (width >= 600) {
           columns = textScale >= 1.8 ? 2 : 3;
         } else if (width < 320 && textScale >= 1.3) {
           columns = 1;
@@ -386,6 +358,7 @@ class _ResponsiveAvatarGrid extends StatelessWidget {
           columns = 2;
         }
 
+        final spacing = columns == 3 ? AppSpacing.xs : AppSpacing.sm;
         final rows = <Widget>[];
         for (var i = 0; i < items.length; i += columns) {
           final slice = items.sublist(
@@ -403,18 +376,19 @@ class _ResponsiveAvatarGrid extends StatelessWidget {
                           ? _AvatarGridTile(
                               spec: slice[j],
                               state: stateOf(slice[j]),
+                              compact: columns == 3,
                               onTap: () => onTap(slice[j]),
                             )
                           : const SizedBox.shrink(),
                     ),
-                    if (j < columns - 1) const SizedBox(width: AppSpacing.sm),
+                    if (j < columns - 1) SizedBox(width: spacing),
                   ],
                 ],
               ),
             ),
           );
           if (i + columns < items.length) {
-            rows.add(const SizedBox(height: AppSpacing.sm));
+            rows.add(SizedBox(height: spacing));
           }
         }
         return Column(children: rows);
@@ -426,11 +400,13 @@ class _ResponsiveAvatarGrid extends StatelessWidget {
 class _AvatarGridTile extends StatefulWidget {
   final AquaAvatarSpec spec;
   final AvatarOwnership state;
+  final bool compact;
   final VoidCallback onTap;
 
   const _AvatarGridTile({
     required this.spec,
     required this.state,
+    required this.compact,
     required this.onTap,
   });
 
@@ -498,21 +474,26 @@ class _AvatarGridTileState extends State<_AvatarGridTile> {
           borderRadius: AppRadius.surfaceAll,
           focusColor: AppColors.cyanLight.withValues(alpha: 0.14),
           child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.sm),
+            padding: EdgeInsets.all(
+              widget.compact ? AppSpacing.xs : AppSpacing.sm,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Center(
                   child: AquaAvatar(
                     spec: widget.spec,
-                    size: 72,
+                    size: widget.compact ? 58 : 72,
                     silhouette: locked,
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   widget.spec.name,
-                  style: AppTextStyles.titleMedium.copyWith(
+                  style: (widget.compact
+                          ? AppTextStyles.labelLarge
+                          : AppTextStyles.titleMedium)
+                      .copyWith(
                     color: locked
                         ? AppColors.textSecondary
                         : AppColors.textPrimary,
@@ -527,7 +508,7 @@ class _AvatarGridTileState extends State<_AvatarGridTile> {
                       padding: const EdgeInsets.only(top: 1),
                       child: Icon(
                         statusIcon,
-                        size: 15,
+                        size: 14,
                         color: statusColor,
                       ),
                     ),
@@ -581,12 +562,12 @@ class _AvatarDetailSheetState extends ConsumerState<_AvatarDetailSheet> {
       AppSnackBar.showSuccess(context, 'Đã chọn ${widget.spec.name}.');
     } catch (e) {
       if (!mounted) return;
-      final message = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
       AppSnackBar.showError(
         context,
-        message.isNotEmpty
-            ? message
-            : 'Chưa thể trang bị ảnh đại diện. Vui lòng thử lại.',
+        friendlyErrorMessage(
+          e,
+          fallback: 'Chưa thể trang bị ảnh đại diện lúc này. Vui lòng thử lại.',
+        ),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -605,12 +586,13 @@ class _AvatarDetailSheetState extends ConsumerState<_AvatarDetailSheet> {
       AppSnackBar.showSuccess(context, 'Đã mở khóa ${widget.spec.name}.');
     } catch (e) {
       if (!mounted) return;
-      final message = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
       AppSnackBar.showError(
         context,
-        message.isNotEmpty
-            ? message
-            : 'Chưa thể mua ${widget.spec.name}. Vui lòng thử lại.',
+        friendlyErrorMessage(
+          e,
+          fallback:
+              'Chưa thể mua ${widget.spec.name} lúc này. Vui lòng thử lại.',
+        ),
       );
     } finally {
       if (mounted) setState(() => _busy = false);

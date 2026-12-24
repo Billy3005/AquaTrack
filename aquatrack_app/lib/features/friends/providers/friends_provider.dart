@@ -239,11 +239,18 @@ class FriendsNotifier extends _$FriendsNotifier {
         );
       }
 
-      // Return empty state if no cached data
-      return const FriendsState();
+      // Offline with no cached friends data: surface an error state rather than
+      // pretending the user has zero friends.
+      return const FriendsState(
+        error:
+            'Không tải được danh sách bạn bè. Kiểm tra kết nối mạng rồi thử lại.',
+      );
     } catch (e) {
       debugPrint('❌ FriendsProvider: Error loading from local storage: $e');
-      return const FriendsState(error: 'Failed to load friends data');
+      return const FriendsState(
+        error:
+            'Không tải được danh sách bạn bè. Kiểm tra kết nối mạng rồi thử lại.',
+      );
     }
   }
 

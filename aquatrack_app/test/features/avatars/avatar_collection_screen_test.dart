@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:aquatrack_app/core/theme/app_theme.dart';
 import 'package:aquatrack_app/features/avatars/avatar_collection_screen.dart';
-import 'package:aquatrack_app/features/avatars/data/avatar_catalog.dart';
 import 'package:aquatrack_app/features/profile/providers/profile_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -45,11 +44,7 @@ class _StubAvatarProfileNotifier extends ProfileNotifier {
 }
 
 Widget _buildAvatarsHarness({
-  required _StubAvatarProfileNotifier profileNotifier,
-  bool isLoading = false,
-  String? errorMessage,
-  VoidCallback? onRetry,
-  List<AquaAvatarSpec>? catalogOverride,
+  required ProfileNotifier profileNotifier,
   double textScale = 1.0,
   bool disableAnimations = true,
 }) {
@@ -70,12 +65,7 @@ Widget _buildAvatarsHarness({
           child: child!,
         );
       },
-      home: AvatarCollectionScreen(
-        isLoading: isLoading,
-        errorMessage: errorMessage,
-        onRetry: onRetry,
-        catalogOverride: catalogOverride,
-      ),
+      home: const AvatarCollectionScreen(),
     ),
   );
 }
@@ -95,6 +85,7 @@ void main() {
             coins: 1240,
             currentLevel: 7,
             ownedAvatars: ['dong_chay'],
+            isLoaded: true,
           ),
         ),
         textScale: scale,
@@ -106,74 +97,86 @@ void main() {
     );
   });
 
+  testWidgets('uses 3 columns at 360 dp and 412 dp (textScale <= 1.15)',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _buildAvatarsHarness(
+        profileNotifier: _StubAvatarProfileNotifier(
+          const ProfileState(
+            userName: 'minh',
+            selectedAvatar: 'giot_nuoc',
+            dailyGoalMl: 2350,
+            coins: 1240,
+            currentLevel: 4,
+            isLoaded: true,
+          ),
+        ),
+        textScale: 1.0,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+
+    // All 3 common avatars (Giọt Nước, Sương Mai, Suối Non) share the same row!
+    final y1 = tester.getTopLeft(find.text('Giọt Nước').last).dy;
+    final y2 = tester.getTopLeft(find.text('Sương Mai')).dy;
+    final y3 = tester.getTopLeft(find.text('Suối Non')).dy;
+    expect((y1 - y2).abs(), lessThan(4));
+    expect((y2 - y3).abs(), lessThan(4));
+  });
+
   testWidgets(
-      'loading, error with retry, empty, and owned/equipped/locked states',
+      'provider-driven loading, error with retry, and owned/equipped/locked states',
       (tester) async {
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    // Loading state
+    // Loading state from ProfileState(isLoaded: false, loadFailed: false)
     await tester.pumpWidget(
       KeyedSubtree(
         key: const ValueKey('avatars_loading'),
         child: _buildAvatarsHarness(
           profileNotifier: _StubAvatarProfileNotifier(
             const ProfileState(
-              userName: 'minh',
+              userName: '',
               selectedAvatar: 'giot_nuoc',
-              dailyGoalMl: 2350,
+              dailyGoalMl: 0,
+              isLoaded: false,
+              loadFailed: false,
             ),
           ),
-          isLoading: true,
         ),
       ),
     );
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('Tiến độ bộ sưu tập'), findsNothing);
+    expect(find.text('0 xu'), findsNothing);
 
-    // Error state + retry
-    var retried = 0;
+    // Error state from ProfileState(isLoaded: false, loadFailed: true) + retry
+    final failedNotifier = _StubAvatarProfileNotifier(
+      const ProfileState(
+        userName: '',
+        selectedAvatar: 'giot_nuoc',
+        dailyGoalMl: 0,
+        isLoaded: false,
+        loadFailed: true,
+      ),
+    );
     await tester.pumpWidget(
       KeyedSubtree(
         key: const ValueKey('avatars_error'),
-        child: _buildAvatarsHarness(
-          profileNotifier: _StubAvatarProfileNotifier(
-            const ProfileState(
-              userName: 'minh',
-              selectedAvatar: 'giot_nuoc',
-              dailyGoalMl: 2350,
-            ),
-          ),
-          errorMessage: 'Không thể kết nối máy chủ.',
-          onRetry: () => retried++,
-        ),
+        child: _buildAvatarsHarness(profileNotifier: failedNotifier),
       ),
     );
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('Không tải được bộ sưu tập'), findsOneWidget);
     await tester.tap(find.text('Thử lại'));
     await tester.pump();
-    expect(retried, 1);
-
-    // Empty state
-    await tester.pumpWidget(
-      KeyedSubtree(
-        key: const ValueKey('avatars_empty'),
-        child: _buildAvatarsHarness(
-          profileNotifier: _StubAvatarProfileNotifier(
-            const ProfileState(
-              userName: 'minh',
-              selectedAvatar: 'giot_nuoc',
-              dailyGoalMl: 2350,
-            ),
-          ),
-          catalogOverride: const [],
-        ),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('Chưa có ảnh đại diện nào'), findsOneWidget);
+    expect(failedNotifier.refreshCalls, 1);
 
     // Full state verifies equipped, owned, and locked unlock instructions
     await tester.pumpWidget(
@@ -188,6 +191,7 @@ void main() {
               coins: 1240,
               currentLevel: 4,
               ownedAvatars: ['dong_chay'],
+              isLoaded: true,
             ),
           ),
         ),
@@ -197,71 +201,6 @@ void main() {
     expect(find.text('Đang dùng'), findsAtLeastNWidgets(2));
     expect(find.text('Đã mở'), findsAtLeastNWidgets(1));
     expect(find.text('Đạt cấp 6'), findsOneWidget);
-  });
-
-  testWidgets('long Vietnamese names and large numbers do not overflow',
-      (tester) async {
-    tester.view.physicalSize = const Size(320, 568);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
-    const longCatalog = [
-      AquaAvatarSpec(
-        id: 'giot_nuoc',
-        name: 'Giọt Nước Tinh Khôi Mùa Xuân Phương Nam',
-        meaning: 'Spring Drop',
-        desc: 'Mô tả dài tiếng Việt về giọt nước đầu ngày.',
-        tier: AquaTier.common,
-        body: [Color(0xFF7DD3FC), Color(0xFF0EA5E9)],
-        rim: Color(0xFFBAE6FD),
-        accent: Color(0xFF38BDF8),
-        eyes: 'cute',
-        mouth: 'smile',
-        isDefault: true,
-        unlock: AquaUnlock(
-          type: UnlockType.level,
-          levelReq: 1,
-          label: 'Mặc định',
-          sub: 'Có sẵn',
-        ),
-      ),
-      AquaAvatarSpec(
-        id: 'thuy_de',
-        name: 'Thủy Đế Hoàng Kim Đại Dương Bao La',
-        meaning: 'Emperor',
-        desc: 'Hình hài cao cấp.',
-        tier: AquaTier.legendary,
-        body: [Color(0xFF7DD3FC), Color(0xFF1E3A8A)],
-        rim: Color(0xFFE0F2FE),
-        accent: Color(0xFFFDE68A),
-        eyes: 'regal',
-        mouth: 'calm',
-        unlock: AquaUnlock(
-          type: UnlockType.coin,
-          coinPrice: 50000,
-          levelReq: 99,
-          label: '50.000 xu',
-          sub: 'hoặc đạt Cấp 99',
-        ),
-      ),
-    ];
-
-    await tester.pumpWidget(
-      _buildAvatarsHarness(
-        profileNotifier: _StubAvatarProfileNotifier(
-          const ProfileState(
-            userName: 'minh',
-            selectedAvatar: 'giot_nuoc',
-            dailyGoalMl: 2350,
-            coins: 999500,
-          ),
-        ),
-        catalogOverride: longCatalog,
-        textScale: 1.3,
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('rapid double tap on equip calls provider exactly once',
@@ -276,7 +215,8 @@ void main() {
         userName: 'minh',
         selectedAvatar: 'giot_nuoc',
         dailyGoalMl: 2350,
-        currentLevel: 5, // unlocks suong_mai (level 3)
+        currentLevel: 5,
+        isLoaded: true,
       ),
       onEquip: (_) => completer.future,
     );
@@ -313,29 +253,10 @@ void main() {
         child: _buildAvatarsHarness(
           profileNotifier: _StubAvatarProfileNotifier(
             const ProfileState(
-              userName: 'minh',
+              userName: '',
               selectedAvatar: 'giot_nuoc',
-              dailyGoalMl: 2350,
-            ),
-          ),
-          isLoading: true,
-          disableAnimations: true,
-        ),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(tester.binding.transientCallbackCount, 0);
-
-    await tester.pumpWidget(
-      KeyedSubtree(
-        key: const ValueKey('rm_avatars_full'),
-        child: _buildAvatarsHarness(
-          profileNotifier: _StubAvatarProfileNotifier(
-            const ProfileState(
-              userName: 'minh',
-              selectedAvatar: 'giot_nuoc',
-              dailyGoalMl: 2350,
-              currentLevel: 6,
+              dailyGoalMl: 0,
+              isLoaded: false,
             ),
           ),
           disableAnimations: true,

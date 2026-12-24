@@ -49,11 +49,16 @@ class LevelData {
   final int nextLevelXP;
   final List<LevelAchievement> achievements;
 
+  /// True when the supplementary `/levels/achievements` request failed, so the
+  /// UI shows an inline retry instead of pretending there are no achievements.
+  final bool achievementsFailed;
+
   const LevelData({
     required this.currentLevel,
     required this.currentXP,
     required this.nextLevelXP,
     required this.achievements,
+    this.achievementsFailed = false,
   });
 
   int get totalCount => achievements.length;
@@ -66,21 +71,24 @@ class LevelData {
 LevelData buildLevelData({
   required LevelInfo levelInfo,
   required List<AchievementProgress> achievements,
+  bool achievementsFailed = false,
 }) {
   final mapped = achievements
-      .map((a) => LevelAchievement(
-            id: a.id,
-            title: a.title,
-            description: a.description,
-            icon: a.icon,
-            domain: a.type,
-            tier: a.rarity,
-            progress: a.currentValue,
-            target: a.requiredValue,
-            rewardXp: a.xpReward,
-            isUnlocked: a.isUnlocked,
-            isClaimed: a.isClaimed,
-          ))
+      .map(
+        (a) => LevelAchievement(
+          id: a.id,
+          title: a.title,
+          description: a.description,
+          icon: a.icon,
+          domain: a.type,
+          tier: a.rarity,
+          progress: a.currentValue,
+          target: a.requiredValue,
+          rewardXp: a.xpReward,
+          isUnlocked: a.isUnlocked,
+          isClaimed: a.isClaimed,
+        ),
+      )
       .toList();
 
   return LevelData(
@@ -88,6 +96,7 @@ LevelData buildLevelData({
     currentXP: levelInfo.currentXP,
     nextLevelXP: levelInfo.xpForNextLevel,
     achievements: mapped,
+    achievementsFailed: achievementsFailed,
   );
 }
 
@@ -106,14 +115,17 @@ final levelDataProvider = FutureProvider<LevelData>((ref) async {
   final achRes = await achF;
 
   if (!levelRes.isSuccess || levelRes.data == null) {
-    throw Exception(levelRes.error ?? 'Không tải được dữ liệu cấp độ');
+    throw Exception(
+      'Không tải được dữ liệu cấp độ. Kiểm tra kết nối mạng rồi thử lại.',
+    );
   }
+
+  final achFailed = !achRes.isSuccess || achRes.data == null;
 
   return buildLevelData(
     levelInfo: levelRes.data!,
-    achievements: achRes.isSuccess && achRes.data != null
-        ? achRes.data!
-        : const <AchievementProgress>[],
+    achievements: achFailed ? const <AchievementProgress>[] : achRes.data!,
+    achievementsFailed: achFailed,
   );
 });
 
@@ -127,10 +139,7 @@ Future<LevelApiResponse<ClaimRewardResponse>> claimLevelAchievement(
   if (res.isSuccess) {
     final data = res.data;
     // Patch the shared levelNotifierProvider with the claim's authoritative
-    // level_progress. Without this the XP bar (which prefers levelNotifier over
-    // levelDataProvider) never moves, and a claim that crossed a level never
-    // fires the celebration — both bugs the user reported. syncFromServer also
-    // detects the level jump and queues LevelUpEvent for the shell to show.
+    // level_progress so the XP bar advances and a level-up fires the overlay.
     if (data?.currentLevel != null) {
       await ref.read(levelNotifierProvider.notifier).syncFromServer(
             currentLevel: data!.currentLevel!,

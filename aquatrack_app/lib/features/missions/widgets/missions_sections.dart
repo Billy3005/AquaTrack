@@ -34,6 +34,9 @@ String formatResetCountdown(DateTime resetAt, DateTime now) {
 
 /// Builds the active button label telling the user exactly what claiming gives.
 String buildClaimButtonLabel(Quest quest) {
+  if (quest.isChest || quest.id == 'weekly_bonus') {
+    return 'Mở rương';
+  }
   final parts = <String>[];
   if (quest.rewardCoin > 0) {
     parts.add('${formatMissionNumber(quest.rewardCoin)} xu');
@@ -43,9 +46,6 @@ String buildClaimButtonLabel(Quest quest) {
   }
   if (parts.isEmpty) {
     return 'Nhận thưởng';
-  }
-  if (quest.isChest || quest.id == 'weekly_bonus') {
-    return 'Mở rương, ${parts.join(', ')}';
   }
   return 'Nhận ${parts.join(', ')}';
 }
@@ -73,7 +73,11 @@ class MissionsTodaySummary extends StatelessWidget {
     final progress = totalCount > 0 ? doneCount / totalCount : 0.0;
 
     final claimable = dailyQuests.where((q) => q.done && !q.claimed).toList();
-    final inProgress = dailyQuests.where((q) => !q.done && !q.claimed).toList()
+    final regularInProgress =
+        regular.where((q) => !q.done && !q.claimed).toList();
+    final startedInProgress = regularInProgress
+        .where((q) => q.progress > 0)
+        .toList()
       ..sort((a, b) => _ratio(b).compareTo(_ratio(a)));
 
     final String nextLine;
@@ -82,13 +86,15 @@ class MissionsTodaySummary extends StatelessWidget {
       nextLine = claimable.length == 1
           ? 'Sẵn sàng nhận: ${first.name}.'
           : 'Có ${claimable.length} phần thưởng sẵn sàng nhận, bắt đầu từ ${first.name}.';
-    } else if (inProgress.isNotEmpty) {
-      final nearest = inProgress.first;
+    } else if (startedInProgress.isNotEmpty) {
+      final nearest = startedInProgress.first;
       final remaining =
           (nearest.target - nearest.progress).clamp(0, nearest.target);
       final unitSuffix = nearest.unit.isNotEmpty ? ' ${nearest.unit}' : '';
       nextLine =
           'Gần xong nhất: ${nearest.name}, còn ${formatMissionNumber(remaining)}$unitSuffix.';
+    } else if (regularInProgress.isNotEmpty) {
+      nextLine = 'Bắt đầu hôm nay với: ${regularInProgress.first.name}.';
     } else if (tracked.isNotEmpty) {
       nextLine = 'Bạn đã hoàn thành toàn bộ nhiệm vụ hôm nay.';
     } else {
@@ -162,14 +168,12 @@ class WeeklyChestRow extends StatelessWidget {
 
     final String statusSentence;
     if (chestQuest.claimed) {
-      statusSentence =
-          'Đã mở rương tuần và nhận ${formatMissionNumber(chestQuest.rewardCoin)} xu.';
+      statusSentence = 'Đã mở rương tuần này.';
     } else if (isReady) {
       statusSentence =
-          'Bạn đã xong đủ nhiệm vụ tuần. Mở rương để nhận ${formatMissionNumber(chestQuest.rewardCoin)} xu.';
+          'Bạn đã xong đủ nhiệm vụ tuần. Mở rương để nhận 50 đến 150 xu.';
     } else {
-      statusSentence =
-          'Còn $remaining nhiệm vụ nữa để mở rương ${formatMissionNumber(chestQuest.rewardCoin)} xu.';
+      statusSentence = 'Còn $remaining nhiệm vụ nữa để mở rương 50 đến 150 xu.';
     }
 
     return AppSurface(
@@ -248,14 +252,24 @@ class WeeklyChestRow extends StatelessWidget {
 }
 
 /// Quiet 7-day consistency strip (`T2` to `CN`) using shape + icon + color.
+///
+/// The backend marks missed past days with `status: "future"`, so this widget
+/// compares [WeekDayStatus.dateIso] against [now] to distinguish missed past
+/// days (`đã lỡ`) from upcoming days (`chưa tới`).
 class MissionsWeekStrip extends StatelessWidget {
   final List<WeekDayStatus> days;
+  final DateTime now;
 
-  const MissionsWeekStrip({super.key, required this.days});
+  const MissionsWeekStrip({
+    super.key,
+    required this.days,
+    required this.now,
+  });
 
   @override
   Widget build(BuildContext context) {
     if (days.isEmpty) return const SizedBox.shrink();
+    final today = DateTime(now.year, now.month, now.day);
 
     return AppSurface(
       padding: const EdgeInsets.symmetric(
@@ -264,9 +278,14 @@ class MissionsWeekStrip extends StatelessWidget {
       ),
       child: Row(
         children: days.map((day) {
+          final parsed = DateTime.tryParse(day.dateIso);
+          final isPastDate = parsed != null &&
+              DateTime(parsed.year, parsed.month, parsed.day).isBefore(today);
+
           final isDone = day.status == 'done';
           final isToday = day.status == 'today';
           final isPartial = day.status == 'partial';
+          final isMissed = day.status == 'future' && isPastDate;
 
           final Color circleFill;
           final Color borderColor;
@@ -292,6 +311,12 @@ class MissionsWeekStrip extends StatelessWidget {
             icon = Icons.remove_rounded;
             iconColor = AppColors.textSecondary;
             stateWord = 'đang thực hiện';
+          } else if (isMissed) {
+            circleFill = AppColors.surfaceLight;
+            borderColor = AppColors.disabled;
+            icon = Icons.close_rounded;
+            iconColor = AppColors.textSecondary;
+            stateWord = 'đã lỡ';
           } else {
             circleFill = Colors.transparent;
             borderColor = AppColors.borderColor;
@@ -302,6 +327,8 @@ class MissionsWeekStrip extends StatelessWidget {
 
           return Expanded(
             child: Semantics(
+              container: true,
+              excludeSemantics: true,
               label: '${day.dayLabel}, $stateWord',
               child: Column(
                 mainAxisSize: MainAxisSize.min,

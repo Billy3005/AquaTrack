@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../shared/utils/friendly_error.dart';
 import '../../shared/widgets/coin_badge.dart';
 import '../../shared/widgets/ui/ui.dart';
 import '../avatars/data/avatar_catalog.dart';
@@ -24,18 +25,11 @@ String formatShopNumber(int value) {
 /// Cửa hàng — coin storefront (ADR 0004) selling Streak Freeze and
 /// coin-purchasable avatars in the "Mực nước" design language.
 ///
-/// Shows the user's coin balance, one plain sentence describing each item,
-/// active purchase buttons ("Mua, 150 xu"), how many coins are missing when
-/// short, and one quiet closing line for upcoming item categories.
+/// Loading and error states are driven directly by [profileNotifierProvider]
+/// (`isLoaded` / `loadFailed`) and [streakFreezeStatusProvider] so unknown
+/// balances never appear as `0 xu` or `"Thiếu 300 xu"`.
 class ShopScreen extends ConsumerStatefulWidget {
-  /// Optional override for avatar storefront items (defaults to coin-priced
-  /// items in [kAvatarCatalog]). Used by tests to verify empty catalog states.
-  final List<AquaAvatarSpec>? catalogOverride;
-
-  const ShopScreen({
-    super.key,
-    this.catalogOverride,
-  });
+  const ShopScreen({super.key});
 
   @override
   ConsumerState<ShopScreen> createState() => _ShopScreenState();
@@ -44,11 +38,8 @@ class ShopScreen extends ConsumerStatefulWidget {
 class _ShopScreenState extends ConsumerState<ShopScreen> {
   String? _busyId;
 
-  static final List<AquaAvatarSpec> _defaultCoinAvatars =
+  static final List<AquaAvatarSpec> _coinAvatars =
       kAvatarCatalog.where((a) => a.unlock.coinPrice != null).toList();
-
-  List<AquaAvatarSpec> get _coinAvatars =>
-      widget.catalogOverride ?? _defaultCoinAvatars;
 
   void _goBack() {
     if (Navigator.of(context).canPop()) {
@@ -74,12 +65,12 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
       AppSnackBar.showSuccess(context, 'Đã mở khóa ${spec.name}.');
     } catch (e) {
       if (!mounted) return;
-      final message = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
       AppSnackBar.showError(
         context,
-        message.isNotEmpty
-            ? message
-            : 'Chưa thể mua ${spec.name}. Vui lòng thử lại.',
+        friendlyErrorMessage(
+          e,
+          fallback: 'Chưa thể mua ${spec.name} lúc này. Vui lòng thử lại.',
+        ),
       );
     } finally {
       if (mounted) setState(() => _busyId = null);
@@ -97,12 +88,12 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
       AppSnackBar.showSuccess(context, 'Đã mua Đóng băng chuỗi.');
     } catch (e) {
       if (!mounted) return;
-      final message = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
       AppSnackBar.showError(
         context,
-        message.isNotEmpty
-            ? message
-            : 'Chưa thể mua Đóng băng chuỗi. Vui lòng thử lại.',
+        friendlyErrorMessage(
+          e,
+          fallback: 'Chưa thể mua Đóng băng chuỗi lúc này. Vui lòng thử lại.',
+        ),
       );
     } finally {
       if (mounted) setState(() => _busyId = null);
@@ -112,6 +103,65 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(profileNotifierProvider);
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: _buildBody(profile),
+      ),
+    );
+  }
+
+  Widget _buildBody(ProfileState profile) {
+    if (!profile.isLoaded && !profile.loadFailed) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.md,
+          AppSpacing.lg,
+          AppSpacing.xxl,
+        ),
+        children: [
+          AppScreenHeader(title: 'Cửa hàng', onBack: _goBack),
+          const SizedBox(height: AppSpacing.md),
+          const AppSkeleton(height: 76),
+          const SizedBox(height: AppSpacing.xl),
+          const AppSkeleton(width: 140, height: 22),
+          const SizedBox(height: AppSpacing.sm),
+          const AppSkeleton(height: 128),
+          const SizedBox(height: AppSpacing.xl),
+          const AppSkeleton(width: 140, height: 22),
+          const SizedBox(height: AppSpacing.sm),
+          const AppSkeleton(height: 136),
+          const SizedBox(height: AppSpacing.sm),
+          const AppSkeleton(height: 136),
+        ],
+      );
+    }
+
+    if (!profile.isLoaded && profile.loadFailed) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.md,
+          AppSpacing.lg,
+          AppSpacing.xxl,
+        ),
+        children: [
+          AppScreenHeader(title: 'Cửa hàng', onBack: _goBack),
+          const SizedBox(height: AppSpacing.xl),
+          AppErrorState(
+            title: 'Không tải được số dư cửa hàng',
+            message: 'Kiểm tra kết nối mạng rồi thử tải lại.',
+            onRetry: () {
+              ref.read(profileNotifierProvider.notifier).refreshProfile();
+              ref.invalidate(streakFreezeStatusProvider);
+            },
+          ),
+        ],
+      );
+    }
+
     final freezeAsync = ref.watch(streakFreezeStatusProvider);
 
     AvatarOwnership stateOf(AquaAvatarSpec spec) => avatarOwnership(
@@ -122,60 +172,48 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
           equippedId: profile.selectedAvatar,
         );
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.md,
-            AppSpacing.lg,
-            AppSpacing.xxl,
-          ),
-          children: [
-            AppScreenHeader(
-              title: 'Cửa hàng',
-              onBack: _goBack,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            LargeCoinBadge(
-              amount: profile.coins,
-              subtitle: 'Số dư hiện có',
-              onTap: _openMissions,
-            ),
-            const SizedBox(height: AppSpacing.xl),
-            const AppSectionHeader(title: 'Bảo vệ chuỗi'),
-            const SizedBox(height: AppSpacing.sm),
-            _buildFreezeSection(freezeAsync, profile.coins),
-            const SizedBox(height: AppSpacing.xl),
-            const AppSectionHeader(title: 'Ảnh đại diện'),
-            const SizedBox(height: AppSpacing.xxs),
-            const Text(
-              'Sau khi mua, bạn có thể trang bị trong Bộ sưu tập.',
-              style: AppTextStyles.bodyMedium,
-              softWrap: true,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            if (_coinAvatars.isEmpty)
-              const AppEmptyState(
-                icon: Icons.storefront_outlined,
-                title: 'Chưa có ảnh đại diện để mua',
-                message: 'Các ảnh đại diện mới sẽ sớm được cập nhật tại đây.',
-              )
-            else
-              for (final tier in kTierOrder)
-                ..._buildTierSection(tier, profile.coins, stateOf),
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              'Giao diện và khung ảnh đại diện đang được phát triển và sẽ sớm ra mắt.',
-              style: AppTextStyles.labelSmall.copyWith(
-                color: AppColors.textSecondary,
-              ),
-              softWrap: true,
-            ),
-          ],
-        ),
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.lg,
+        AppSpacing.xxl,
       ),
+      children: [
+        AppScreenHeader(
+          title: 'Cửa hàng',
+          onBack: _goBack,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        LargeCoinBadge(
+          amount: profile.coins,
+          subtitle: 'Số dư hiện có',
+          onTap: _openMissions,
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        const AppSectionHeader(title: 'Bảo vệ chuỗi ngày'),
+        const SizedBox(height: AppSpacing.sm),
+        _buildFreezeSection(freezeAsync, profile.coins),
+        const SizedBox(height: AppSpacing.xl),
+        const AppSectionHeader(title: 'Ảnh đại diện'),
+        const SizedBox(height: AppSpacing.xxs),
+        const Text(
+          'Sau khi mua, bạn có thể trang bị trong Bộ sưu tập.',
+          style: AppTextStyles.bodyMedium,
+          softWrap: true,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        for (final tier in kTierOrder)
+          ..._buildTierSection(tier, profile.coins, stateOf),
+        const SizedBox(height: AppSpacing.lg),
+        Text(
+          'Giao diện và khung ảnh đại diện đang được phát triển và sẽ sớm ra mắt.',
+          style: AppTextStyles.labelSmall.copyWith(
+            color: AppColors.textSecondary,
+          ),
+          softWrap: true,
+        ),
+      ],
     );
   }
 
@@ -185,9 +223,12 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
   ) {
     return freezeAsync.when(
       loading: () => const AppSkeleton(height: 128),
-      error: (_, __) => AppErrorState(
+      error: (err, _) => AppErrorState(
         title: 'Không tải được trạng thái Đóng băng chuỗi',
-        message: 'Kiểm tra kết nối mạng rồi thử tải lại.',
+        message: friendlyErrorMessage(
+          err,
+          fallback: 'Kiểm tra kết nối mạng rồi thử tải lại.',
+        ),
         onRetry: () => ref.invalidate(streakFreezeStatusProvider),
       ),
       data: (status) {
