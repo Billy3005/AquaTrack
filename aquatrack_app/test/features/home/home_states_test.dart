@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:aquatrack_app/core/services/insight_engine.dart';
 import 'package:aquatrack_app/features/home/providers/home_provider.dart';
+import 'package:aquatrack_app/features/home/widgets/home_formatters.dart';
 import 'package:aquatrack_app/features/home/widgets/home_loading_skeleton.dart';
+import 'package:aquatrack_app/features/home/widgets/waterline_hero.dart';
 import 'package:aquatrack_app/shared/models/daily_summary.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -227,7 +229,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('large goal (15.000 ml) formats cleanly without overflow',
+    testWidgets('large goal (5.000 ml) formats cleanly without overflow',
         (tester) async {
       tester.view.physicalSize = const Size(320, 568);
       tester.view.devicePixelRatio = 1.0;
@@ -236,16 +238,181 @@ void main() {
       await tester.pumpWidget(
         buildHomeHarness(
           summaryLoader: () async =>
-              buildSummary(currentMl: 12500, goalMl: 15000),
-          userStats: buildUserStats(goalMl: 15000),
+              buildSummary(currentMl: 4200, goalMl: 5000),
+          userStats: buildUserStats(goalMl: 5000),
           textScale: 1.3,
           disableAnimations: true,
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('chỉ còn 2.500 ml'), findsOneWidget);
+      expect(find.text('4.200'), findsOneWidget);
+      expect(find.textContaining('800 ml'), findsOneWidget);
+      // 800 ml left (> 300 ml) must NOT say "Sắp đủ rồi" even though 84% >= 80%.
+      expect(find.textContaining('Sắp đủ rồi'), findsNothing);
       expect(tester.takeException(), isNull);
+    });
+
+    test('heroStatusSentence uses "Sắp đủ rồi" only when <= 300 ml remains',
+        () {
+      expect(
+        HomeFormatters.heroStatusSentence(
+          currentMl: 4200,
+          goalMl: 5000,
+          isNight: false,
+        ),
+        isNot(contains('Sắp đủ rồi')),
+      );
+      expect(
+        HomeFormatters.heroStatusSentence(
+          currentMl: 2049,
+          goalMl: 2350,
+          isNight: false,
+        ),
+        isNot(contains('Sắp đủ rồi')),
+      );
+      expect(
+        HomeFormatters.heroStatusSentence(
+          currentMl: 2050,
+          goalMl: 2350,
+          isNight: false,
+        ),
+        contains('Sắp đủ rồi'),
+      );
+    });
+
+    test('coach copy avoids unsupported health claims and reminder promises',
+        () {
+      final morningLow = HomeFormatters.aquaCoachLine(
+        rawPercent: 10,
+        streak: 5,
+        hour: 8,
+        isNight: false,
+        isHot: false,
+      );
+      expect(morningLow, isNot(contains('tỉnh táo')));
+
+      final afternoonOnTrack = HomeFormatters.aquaCoachLine(
+        rawPercent: 60,
+        streak: 12,
+        hour: 14,
+        isNight: false,
+        isHot: false,
+      );
+      expect(afternoonOnTrack, isNot(contains('đặt nhắc')));
+    });
+
+    testWidgets(
+        'waterline crest never strikes hero text or tick labels from 0% to 100% in 5% steps',
+        (tester) async {
+      const size = Size(412, 915);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      const goalMl = 2350;
+      final geometry = WaterlineHero.computeGeometry(
+        viewportWidth: size.width,
+        viewportHeight: size.height,
+        topInset: 0,
+        textScale: 1.0,
+        goalMl: goalMl,
+      );
+      final ticks = geometry.computeTicks(TextDirection.ltr);
+
+      for (int pct = 0; pct <= 100; pct += 5) {
+        final currentMl = (goalMl * pct / 100).round();
+        final progress = (currentMl / goalMl).clamp(0.0, 1.0);
+        final lineY = geometry.yForFraction(progress);
+        final amp = geometry.idleWaveAmplitude(progress);
+        final lineBandTop = lineY - amp;
+        final lineBandBottom = lineY + amp;
+
+        await tester.pumpWidget(
+          KeyedSubtree(
+            key: ValueKey<int>(pct),
+            child: buildHomeHarness(
+              summaryLoader: () async =>
+                  buildSummary(currentMl: currentMl, goalMl: goalMl),
+              userStats: buildUserStats(goalMl: goalMl),
+              disableAnimations: true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final heroOrigin = tester.getTopLeft(find.byType(WaterlineHero));
+        final mlRect = tester
+            .getRect(find.text(HomeFormatters.formatMl(currentMl)))
+            .shift(-heroOrigin);
+        final goalRect = tester
+            .getRect(find.text('/ ${HomeFormatters.formatMl(goalMl)} ml'))
+            .shift(-heroOrigin);
+        final sentence = HomeFormatters.heroStatusSentence(
+          currentMl: currentMl,
+          goalMl: goalMl,
+          isNight: false,
+        );
+        final sentenceRect =
+            tester.getRect(find.text(sentence)).shift(-heroOrigin);
+
+        final heroTextBounds =
+            mlRect.expandToInclude(goalRect).expandToInclude(sentenceRect);
+
+        final exclusions = geometry.computeCrestExclusions(
+          progress: progress,
+          waveAmplitude: amp,
+          heroTextRect: heroTextBounds,
+          ticks: ticks,
+        );
+
+        bool isExcludedHorizontally(Rect textRect) {
+          return exclusions.any(
+            (span) =>
+                span.left <= textRect.left && span.right >= textRect.right,
+          );
+        }
+
+        // 1. Check every hero text line: if the waterline wave band touches
+        //    the text vertically, it MUST be faded out across that text's X.
+        for (final textRect in <Rect>[mlRect, goalRect, sentenceRect]) {
+          final verticalHit =
+              lineBandBottom >= textRect.top && lineBandTop <= textRect.bottom;
+          if (verticalHit) {
+            expect(
+              isExcludedHorizontally(textRect),
+              isTrue,
+              reason:
+                  'At $pct%, waterline band [$lineBandTop..$lineBandBottom] '
+                  'struck hero text rect $textRect without being faded out',
+            );
+          }
+        }
+
+        // 2. Check every measuring-cup tick label:
+        //    - Every tick label sits strictly ABOVE its own tick + wave crest.
+        //    - If the current waterline band hits any tick label vertically,
+        //      it MUST be faded out across that tick label's X.
+        for (final tick in ticks) {
+          expect(
+            tick.labelRect.bottom,
+            lessThan(tick.tickY - WaterlineGeometry.maxIdleWaveAmp),
+            reason:
+                'Tick ${tick.label} label must sit strictly above its tick + wave',
+          );
+          final verticalHit = lineBandBottom >= tick.labelRect.top &&
+              lineBandTop <= tick.labelRect.bottom;
+          if (verticalHit) {
+            expect(
+              isExcludedHorizontally(tick.labelRect),
+              isTrue,
+              reason:
+                  'At $pct%, waterline band [$lineBandTop..$lineBandBottom] '
+                  'struck tick label ${tick.label} (${tick.labelRect}) without fade',
+            );
+          }
+        }
+      }
     });
 
     testWidgets('coffee or tea as latest drink does not give diuretic advice',

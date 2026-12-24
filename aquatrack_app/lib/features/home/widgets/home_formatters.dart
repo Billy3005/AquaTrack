@@ -90,8 +90,7 @@ class HomeFormatters {
     }
 
     final remaining = goalMl - currentMl;
-    final pct = (currentMl / goalMl) * 100;
-    if (pct >= 80) {
+    if (remaining <= 300) {
       return 'Sắp đủ rồi, chỉ còn ${formatMl(remaining)} ml nữa.';
     }
     if (isNight) {
@@ -124,7 +123,7 @@ class HomeFormatters {
     }
     if (hour >= 6 && hour < 12) {
       if (rawPercent < 25) {
-        return 'Buổi sáng dễ quên uống nước. Một ly sớm giúp cơ thể tỉnh táo hơn.';
+        return 'Buổi sáng dễ quên uống nước. Một ly sớm là khởi đầu dễ nhất.';
       }
       return 'Nhịp buổi sáng đang tốt. Chia nhỏ từng ngụm đều cho tới trưa nhé.';
     }
@@ -133,7 +132,7 @@ class HomeFormatters {
         return 'Đã qua trưa, nhịp hôm nay hơi chậm. Nhấp đều mỗi tiếng một lần nhé.';
       }
       if (streak > 0) {
-        return 'Đang giữ chuỗi $streak ngày. Hỏi Aqua nếu muốn đặt nhắc buổi chiều.';
+        return 'Đang giữ chuỗi $streak ngày. Hỏi Aqua cách chia nước cho buổi chiều.';
       }
       return 'Nhịp buổi chiều khá ổn. Hỏi Aqua về thói quen uống nước của bạn.';
     }

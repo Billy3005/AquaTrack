@@ -7,18 +7,173 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import 'home_formatters.dart';
 
+/// Measured tick mark on the right edge of [WaterlineHero].
+class MeasuringCupTick {
+  final double fraction;
+  final double tickY;
+  final double tickLength;
+  final String label;
+  final Rect labelRect;
+
+  const MeasuringCupTick({
+    required this.fraction,
+    required this.tickY,
+    required this.tickLength,
+    required this.label,
+    required this.labelRect,
+  });
+}
+
+/// Horizontal exclusion span `[left, right]` where the bright waterline crest
+/// fades to zero opacity so it never strikes through text.
+class WaterlineExclusionSpan {
+  final double left;
+  final double right;
+
+  const WaterlineExclusionSpan(this.left, this.right);
+}
+
+/// Shared geometry helper used by BOTH [WaterlineHero] painting and layout
+/// verification tests so waterline Y coordinates, wave amplitude, tick label
+/// rectangles, and text-fade spans stay mathematically identical.
+class WaterlineGeometry {
+  static const List<double> tickFractions = <double>[0.25, 0.50, 0.75, 1.00];
+  static const double ticksLaneWidth = 54;
+  static const double maxIdleWaveAmp = 2.2;
+  static const double labelAboveTickGap = 5.0;
+
+  final double width;
+  final double height;
+  final double waterTopY;
+  final double waterBottomY;
+  final int goalMl;
+  final double dropWidth;
+
+  const WaterlineGeometry({
+    required this.width,
+    required this.height,
+    required this.waterTopY,
+    required this.waterBottomY,
+    required this.goalMl,
+    required this.dropWidth,
+  });
+
+  /// Exact Y coordinate of the waterline for a hydration fraction `0.0..1.0`.
+  double yForFraction(double fraction) {
+    final f = fraction.clamp(0.0, 1.0);
+    return waterBottomY - (waterBottomY - waterTopY) * f;
+  }
+
+  /// Maximum vertical wave amplitude around [yForFraction] at rest (without
+  /// active tap ripple).
+  double idleWaveAmplitude(double progress) {
+    final p = progress.clamp(0.0, 1.0);
+    if (p >= 1.0 || p <= 0.005) return 0.0;
+    return maxIdleWaveAmp;
+  }
+
+  /// Computes each measuring-cup tick and its label [Rect] positioned cleanly
+  /// ABOVE the tick line so the waterline at that tick never touches the text.
+  List<MeasuringCupTick> computeTicks(TextDirection textDirection) {
+    if (goalMl <= 0) return const <MeasuringCupTick>[];
+
+    final result = <MeasuringCupTick>[];
+    for (final fraction in tickFractions) {
+      final y = yForFraction(fraction);
+      final isTopMark = fraction >= 0.999;
+      final tickLength = isTopMark ? 12.0 : 8.0;
+      final mlValue = HomeFormatters.measuringCupTickMl(goalMl, fraction);
+      final label = HomeFormatters.formatMl(mlValue);
+
+      final tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: TextStyle(
+            fontFamily: AppTextStyles.fontText,
+            fontSize: 12,
+            fontWeight: isTopMark ? FontWeight.w600 : FontWeight.w500,
+            fontFeatures: AppTextStyles.tabularFigures,
+          ),
+        ),
+        textDirection: textDirection,
+        maxLines: 1,
+      )..layout();
+
+      final labelLeft = width - tickLength - 4 - tp.width;
+      final labelBottom = y - labelAboveTickGap;
+      final labelTop = labelBottom - tp.height;
+
+      result.add(
+        MeasuringCupTick(
+          fraction: fraction,
+          tickY: y,
+          tickLength: tickLength,
+          label: label,
+          labelRect: Rect.fromLTWH(labelLeft, labelTop, tp.width, tp.height),
+        ),
+      );
+    }
+    return result;
+  }
+
+  /// Returns horizontal exclusion spans where the bright waterline crest must
+  /// be faded to zero opacity because the waterline band `[y - bandHalf, y + bandHalf]`
+  /// vertically intersects [heroTextRect] or any right-edge tick label.
+  List<WaterlineExclusionSpan> computeCrestExclusions({
+    required double progress,
+    required double waveAmplitude,
+    required Rect? heroTextRect,
+    required List<MeasuringCupTick> ticks,
+  }) {
+    final y = yForFraction(progress);
+    const double strokeClearance = 3.0;
+    final lineTop = y - waveAmplitude - strokeClearance;
+    final lineBottom = y + waveAmplitude + strokeClearance;
+
+    bool overlapsY(Rect rect) =>
+        lineBottom >= rect.top && lineTop <= rect.bottom;
+
+    final spans = <WaterlineExclusionSpan>[];
+
+    if (heroTextRect != null && overlapsY(heroTextRect)) {
+      spans.add(
+        WaterlineExclusionSpan(
+          (heroTextRect.left - 8).clamp(0.0, width),
+          (heroTextRect.right + 10).clamp(0.0, width),
+        ),
+      );
+    }
+
+    for (final tick in ticks) {
+      if (overlapsY(tick.labelRect)) {
+        spans.add(
+          WaterlineExclusionSpan(
+            (tick.labelRect.left - 6).clamp(0.0, width),
+            (tick.labelRect.right + 6).clamp(0.0, width),
+          ),
+        );
+      }
+    }
+
+    spans.sort((a, b) => a.left.compareTo(b.left));
+    return spans;
+  }
+}
+
 /// The signature "Mực nước" (waterline) hero vessel at the very top of Home.
 ///
 /// - Starts edge-to-edge behind the status bar and [topBar], spanning ~44% of
-///   viewport height (`clamp(260, 420)` dp).
+///   viewport height (`clamp(272, 420)` dp).
 /// - Water deepens smoothly into [AppColors.background] at the bottom with no
 ///   hard seam.
 /// - Calibrated measuring-cup ticks & rounded ml labels sit on the right edge
-///   at 25%, 50%, 75%, and 100%, sharing the exact same Y math as the waterline.
-/// - The Living Drop mascot (~96–112 dp) floats at the surface with a gentle
-///   breathing motion and wave tilt (calm & bright at 100%, static under
-///   reduced motion), positioned beside the right ticks so it never obscures
-///   the hero number.
+///   at 25%, 50%, 75%, and 100%, with each label placed just above its tick and
+///   clear of the wave.
+/// - The bright waterline crest smoothly fades behind the hero text block and
+///   any overlapping tick label so text is never struck by the line.
+/// - The Living Drop mascot (~86–112 dp) floats buoyantly on the surface with
+///   an opaque body that hides the waterline behind it (calm & bright at 100%,
+///   static under reduced motion).
 /// - Logging a drink raises the water over ~700 ms with one expanding ripple
 ///   from the drop while the hero number counts up in step.
 class WaterlineHero extends StatefulWidget {
@@ -44,12 +199,48 @@ class WaterlineHero extends StatefulWidget {
     required this.onTapFormula,
   });
 
+  /// Computes the hero geometry for a given [MediaQueryData] and [goalMl],
+  /// shared by the widget and geometry verification tests.
+  static WaterlineGeometry computeGeometry({
+    required double viewportWidth,
+    required double viewportHeight,
+    required double topInset,
+    required double textScale,
+    required int goalMl,
+  }) {
+    final baseHeight = (viewportHeight * 0.44).clamp(272.0, 420.0);
+    final minForText = textScale >= 1.8 ? 320.0 : 272.0;
+    final vesselHeight = math.max(baseHeight, minForText);
+
+    final double dropWidth = viewportWidth >= 600
+        ? 112
+        : viewportWidth >= 360
+            ? 100
+            : 86;
+
+    final double dropHeight = dropWidth * 1.13;
+    final double waterTopY = topInset + 52 + dropHeight * 0.58;
+    final double waterBottomY = vesselHeight - dropHeight * 0.42 - 8;
+
+    return WaterlineGeometry(
+      width: viewportWidth,
+      height: vesselHeight,
+      waterTopY: waterTopY,
+      waterBottomY: waterBottomY,
+      goalMl: goalMl,
+      dropWidth: dropWidth,
+    );
+  }
+
   @override
   State<WaterlineHero> createState() => _WaterlineHeroState();
 }
 
 class _WaterlineHeroState extends State<WaterlineHero>
     with TickerProviderStateMixin {
+  final GlobalKey _vesselKey = GlobalKey();
+  final GlobalKey _heroTextKey = GlobalKey();
+
   late AnimationController _levelController;
   late Animation<double> _levelAnimation;
   late Animation<int> _mlCountAnimation;
@@ -58,6 +249,7 @@ class _WaterlineHeroState extends State<WaterlineHero>
 
   double _displayedProgress = 0.0;
   int _displayedMl = 0;
+  Rect? _measuredHeroTextRect;
 
   double get _targetProgress => widget.goalMl > 0
       ? (widget.currentMl / widget.goalMl).clamp(0.0, 1.0)
@@ -96,6 +288,33 @@ class _WaterlineHeroState extends State<WaterlineHero>
         duration: const Duration(milliseconds: 3400),
       )..repeat();
     }
+  }
+
+  void _scheduleHeroTextMeasurement() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final vesselBox =
+          _vesselKey.currentContext?.findRenderObject() as RenderBox?;
+      final textBox =
+          _heroTextKey.currentContext?.findRenderObject() as RenderBox?;
+      if (vesselBox == null ||
+          textBox == null ||
+          !vesselBox.hasSize ||
+          !textBox.hasSize) {
+        return;
+      }
+      final offset = textBox.localToGlobal(Offset.zero, ancestor: vesselBox);
+      final nextRect = offset & textBox.size;
+      if (_measuredHeroTextRect == null ||
+          (_measuredHeroTextRect!.top - nextRect.top).abs() > 0.5 ||
+          (_measuredHeroTextRect!.bottom - nextRect.bottom).abs() > 0.5 ||
+          (_measuredHeroTextRect!.left - nextRect.left).abs() > 0.5 ||
+          (_measuredHeroTextRect!.right - nextRect.right).abs() > 0.5) {
+        setState(() {
+          _measuredHeroTextRect = nextRect;
+        });
+      }
+    });
   }
 
   @override
@@ -178,22 +397,27 @@ class _WaterlineHeroState extends State<WaterlineHero>
     final viewportWidth = media.size.width;
     final textScale = media.textScaler.scale(14) / 14;
 
-    // ~44% of screen height at 412x915 (402 dp), clamped to [260, 420] dp.
-    // Slightly taller if large text scale needs extra vertical room inside.
-    final baseHeight = (viewportHeight * 0.44).clamp(272.0, 420.0);
-    final minForText = textScale >= 1.8 ? 320.0 : 272.0;
-    final vesselHeight = math.max(baseHeight, minForText);
+    final geometry = WaterlineHero.computeGeometry(
+      viewportWidth: viewportWidth,
+      viewportHeight: viewportHeight,
+      topInset: topInset,
+      textScale: textScale,
+      goalMl: widget.goalMl,
+    );
 
-    // Reserve right lane for measuring-cup ticks (52 dp) + living drop mascot
-    // (96-112 dp on standard screens, 86 dp on 320 dp narrow phones) so the
-    // hero number and sentence NEVER collide with the floating drop at any %.
-    final double dropWidth = viewportWidth >= 600
-        ? 112
-        : viewportWidth >= 360
-            ? 100
-            : 86;
-    const double ticksLaneWidth = 54;
-    final double rightReserved = ticksLaneWidth + dropWidth + 12;
+    final double rightReserved =
+        WaterlineGeometry.ticksLaneWidth + geometry.dropWidth + 12;
+
+    // Conservative fallback rect on frame 0 before post-frame measurement so
+    // the waterline crest never strikes hero text even on the initial frame.
+    final fallbackHeroRect = Rect.fromLTRB(
+      AppSpacing.lg,
+      topInset + 56,
+      (viewportWidth - rightReserved).clamp(AppSpacing.lg, viewportWidth),
+      geometry.height - AppSpacing.md,
+    );
+    final effectiveHeroTextRect = _measuredHeroTextRect ?? fallbackHeroRect;
+    _scheduleHeroTextMeasurement();
 
     final rawPercent =
         widget.goalMl > 0 ? (widget.currentMl / widget.goalMl) * 100.0 : 0.0;
@@ -222,30 +446,20 @@ class _WaterlineHeroState extends State<WaterlineHero>
       crestColor = AppColors.cyan;
     }
 
-    // Measuring-cup bounds inside the vessel:
-    // - Top bound leaves room below status bar + top bar (48 dp) so the living
-    //   drop tip never overlaps the top line even at 100%.
-    // - Bottom bound leaves room so the drop's rounded base stays cleanly above
-    //   the quick-log buttons even at 0%.
-    final double dropHeight = dropWidth * 1.13;
-    final double waterTopY = topInset + 52 + dropHeight * 0.58;
-    final double waterBottomY = vesselHeight - dropHeight * 0.42 - 8;
-
     final listenables = <Listenable>[
       _levelController,
       _rippleController,
       if (_ambientController != null) _ambientController!,
     ];
 
-    // Subtle dark halo guarantees crisp readability even at the exact pixel
-    // where the bright cyan waterline crest crosses behind text.
     const heroTextShadows = <Shadow>[
       Shadow(color: Color(0xD90D1B2A), blurRadius: 10),
       Shadow(color: Color(0x990D1B2A), blurRadius: 2),
     ];
 
     return SizedBox(
-      height: vesselHeight,
+      key: _vesselKey,
+      height: geometry.height,
       width: double.infinity,
       child: Stack(
         children: [
@@ -256,6 +470,7 @@ class _WaterlineHeroState extends State<WaterlineHero>
               builder: (context, _) {
                 return CustomPaint(
                   painter: _WaterlineVesselPainter(
+                    geometry: geometry,
                     progress: _levelAnimation.value,
                     rippleProgress: _rippleController.value,
                     ambientPhase:
@@ -263,11 +478,7 @@ class _WaterlineHeroState extends State<WaterlineHero>
                     animateAmbient: _ambientController != null,
                     waterTopColor: waterTopColor,
                     crestColor: crestColor,
-                    waterTopY: waterTopY,
-                    waterBottomY: waterBottomY,
-                    goalMl: widget.goalMl,
-                    dropWidth: dropWidth,
-                    ticksLaneWidth: ticksLaneWidth,
+                    heroTextRect: effectiveHeroTextRect,
                     isGoal: isGoal,
                     isLow: isLow,
                     isNight: widget.isNight,
@@ -299,6 +510,7 @@ class _WaterlineHeroState extends State<WaterlineHero>
                 builder: (context, _) {
                   final shownMl = _mlCountAnimation.value;
                   return Column(
+                    key: _heroTextKey,
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -447,50 +659,37 @@ class _FormulaIconButtonState extends State<_FormulaIconButton> {
   }
 }
 
-/// Paints the full-bleed water depth gradient, organic waterline crest,
-/// calibrated measuring-cup ticks & ml labels on the right edge, ripple on
-/// drink log, and the breathing, wave-tilted Living Drop mascot.
+/// Paints the full-bleed water depth gradient, text-respecting waterline crest,
+/// calibrated measuring-cup ticks & labels on the right edge, ripple on drink
+/// log, and the opaque, breathing, wave-tilted Living Drop mascot.
 class _WaterlineVesselPainter extends CustomPainter {
+  final WaterlineGeometry geometry;
   final double progress;
   final double rippleProgress;
   final double ambientPhase;
   final bool animateAmbient;
   final Color waterTopColor;
   final Color crestColor;
-  final double waterTopY;
-  final double waterBottomY;
-  final int goalMl;
-  final double dropWidth;
-  final double ticksLaneWidth;
+  final Rect heroTextRect;
   final bool isGoal;
   final bool isLow;
   final bool isNight;
   final TextDirection textDirection;
 
   const _WaterlineVesselPainter({
+    required this.geometry,
     required this.progress,
     required this.rippleProgress,
     required this.ambientPhase,
     required this.animateAmbient,
     required this.waterTopColor,
     required this.crestColor,
-    required this.waterTopY,
-    required this.waterBottomY,
-    required this.goalMl,
-    required this.dropWidth,
-    required this.ticksLaneWidth,
+    required this.heroTextRect,
     required this.isGoal,
     required this.isLow,
     required this.isNight,
     required this.textDirection,
   });
-
-  /// Exact single-source Y coordinate for any fraction `0.0..1.0`.
-  /// Shared by BOTH the waterline and the right-edge measuring-cup marks.
-  double _yForFraction(double fraction) {
-    final f = fraction.clamp(0.0, 1.0);
-    return waterBottomY - (waterBottomY - waterTopY) * f;
-  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -504,16 +703,17 @@ class _WaterlineVesselPainter extends CustomPainter {
       Paint()..color = AppColors.background,
     );
 
-    final surfaceY = _yForFraction(p);
-    final dropCenterX = w - ticksLaneWidth - (dropWidth / 2) - 4;
+    final surfaceY = geometry.yForFraction(p);
+    final dropCenterX =
+        w - WaterlineGeometry.ticksLaneWidth - (geometry.dropWidth / 2) - 4;
 
     final activeRipple = rippleProgress > 0.0 && rippleProgress < 1.0;
     final rippleDecay = activeRipple ? (1.0 - rippleProgress) : 0.0;
     final rippleAmp = (isGoal ? 2.0 : 5.5) * rippleDecay;
 
-    // Gentle living surface swell when not at 100%; flat & calm at 100%.
-    final double idleAmp = isGoal || p <= 0.005 ? 0.0 : 2.2;
+    final double idleAmp = geometry.idleWaveAmplitude(p);
     final double phase = animateAmbient ? ambientPhase : 0.4;
+    final double maxAmp = idleAmp + rippleAmp;
 
     double waveDyAt(double x) {
       double dy = 0.0;
@@ -537,7 +737,7 @@ class _WaterlineVesselPainter extends CustomPainter {
     const int segments = 72;
     for (int i = 0; i <= segments; i++) {
       final x = (w / segments) * i;
-      final y = (surfaceY + waveDyAt(x)).clamp(waterTopY - 8, h - 2);
+      final y = (surfaceY + waveDyAt(x)).clamp(geometry.waterTopY - 8, h - 2);
       if (i == 0) {
         waterPath.moveTo(x, y);
         crestPath.moveTo(x, y);
@@ -570,7 +770,7 @@ class _WaterlineVesselPainter extends CustomPainter {
         ).createShader(waterRect),
     );
 
-    // 2. Soft bright subsurface band right below the waterline
+    // 2. Soft subsurface light band right below the waterline
     if (p > 0.005) {
       canvas.save();
       canvas.clipPath(waterPath);
@@ -582,7 +782,7 @@ class _WaterlineVesselPainter extends CustomPainter {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              crestColor.withValues(alpha: isGoal ? 0.32 : 0.22),
+              crestColor.withValues(alpha: isGoal ? 0.30 : 0.20),
               crestColor.withValues(alpha: 0.0),
             ],
           ).createShader(bandRect),
@@ -590,7 +790,17 @@ class _WaterlineVesselPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // 3. Expanding ripple ring centered on the floating drop after a drink log
+    // 3. Compute calibrated ticks & horizontal crest exclusions so the bright
+    //    waterline stroke fades to 0 alpha behind hero text & overlapping labels.
+    final ticks = geometry.computeTicks(textDirection);
+    final exclusions = geometry.computeCrestExclusions(
+      progress: p,
+      waveAmplitude: maxAmp,
+      heroTextRect: heroTextRect,
+      ticks: ticks,
+    );
+
+    // 4. Expanding ripple ring centered on the floating drop after a drink log
     if (activeRipple) {
       final rippleRadiusX = 24.0 + rippleProgress * (w * 0.42);
       canvas.drawOval(
@@ -606,22 +816,23 @@ class _WaterlineVesselPainter extends CustomPainter {
       );
     }
 
-    // 4. Crisp full-width waterline meniscus
-    canvas.drawPath(
-      crestPath,
-      Paint()
-        ..color = crestColor.withValues(alpha: p <= 0.005 ? 0.5 : 0.95)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = isGoal ? 2.5 : 2.0
-        ..strokeCap = StrokeCap.round,
+    // 5. Crisp full-width waterline meniscus, faded smoothly to zero alpha over
+    //    any text block or tick label that the line would otherwise strike.
+    _drawFadedCrest(
+      canvas,
+      width: w,
+      crestPath: crestPath,
+      baseAlpha: p <= 0.005 ? 0.5 : 0.95,
+      exclusions: exclusions,
     );
 
-    // 5. Calibrated measuring-cup ticks & rounded ml labels on the right edge
-    _drawMeasuringCupMarks(canvas, w, p);
+    // 6. Calibrated measuring-cup ticks & labels (each label sits cleanly ABOVE
+    //    its tick, clear of the wave).
+    _drawMeasuringCupMarks(canvas, w, p, ticks);
 
-    // 6. Floating Living Drop mascot (96-112 dp) at the exact waterline surface
+    // 7. Opaque Living Drop mascot floating at the waterline — drawn AFTER the
+    //    waterline so the drop body cleanly hides the line behind its face.
     final dropSurfaceY = surfaceY + waveDyAt(dropCenterX);
-    // Estimate local wave slope so the drop gently tilts with the wave
     final slope =
         (waveDyAt(dropCenterX + 12) - waveDyAt(dropCenterX - 12)) / 24;
     final double tiltRad =
@@ -639,16 +850,92 @@ class _WaterlineVesselPainter extends CustomPainter {
     );
   }
 
-  void _drawMeasuringCupMarks(Canvas canvas, double w, double currentProgress) {
-    if (goalMl <= 0) return;
+  /// Draws [crestPath] with a horizontal [LinearGradient] that smoothly fades
+  /// to `alpha = 0` inside every [WaterlineExclusionSpan] so text is never
+  /// struck by the line.
+  void _drawFadedCrest(
+    Canvas canvas, {
+    required double width,
+    required Path crestPath,
+    required double baseAlpha,
+    required List<WaterlineExclusionSpan> exclusions,
+  }) {
+    final fullColor = crestColor.withValues(alpha: baseAlpha);
+    final transparentColor = crestColor.withValues(alpha: 0.0);
 
-    const marks = <double>[0.25, 0.50, 0.75, 1.00];
-    for (final fraction in marks) {
-      final y = _yForFraction(fraction);
-      final reached = currentProgress + 0.005 >= fraction;
-      final isTopMark = fraction >= 0.999;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = isGoal ? 2.5 : 2.0
+      ..strokeCap = StrokeCap.round;
 
-      final tickLength = isTopMark ? 12.0 : 8.0;
+    if (exclusions.isEmpty || width <= 0) {
+      paint.color = fullColor;
+      canvas.drawPath(crestPath, paint);
+      return;
+    }
+
+    const double fadeWidth = 14.0;
+    final colors = <Color>[];
+    final stops = <double>[];
+
+    void addStop(double x, Color color) {
+      final t = (x / width).clamp(0.0, 1.0);
+      if (stops.isNotEmpty && t < stops.last) {
+        return;
+      }
+      stops.add(t);
+      colors.add(color);
+    }
+
+    double cursor = 0.0;
+    for (final span in exclusions) {
+      final fadeInStart = math.max(cursor, span.left - fadeWidth);
+      final hideStart = math.max(fadeInStart, span.left);
+      final hideEnd = math.max(hideStart, span.right);
+      final fadeOutEnd = math.min(width, hideEnd + fadeWidth);
+
+      if (cursor == 0.0) {
+        addStop(0.0, hideStart <= 0.0 ? transparentColor : fullColor);
+      }
+      if (fadeInStart > cursor) {
+        addStop(fadeInStart, fullColor);
+      }
+      addStop(hideStart, transparentColor);
+      addStop(hideEnd, transparentColor);
+      if (fadeOutEnd > hideEnd) {
+        addStop(fadeOutEnd, fullColor);
+      }
+      cursor = fadeOutEnd;
+    }
+
+    if (cursor < width) {
+      addStop(width, fullColor);
+    }
+
+    if (stops.length < 2) {
+      paint.color = fullColor;
+    } else {
+      paint.shader = LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: colors,
+        stops: stops,
+      ).createShader(Rect.fromLTWH(0, 0, width, 10));
+    }
+
+    canvas.drawPath(crestPath, paint);
+  }
+
+  void _drawMeasuringCupMarks(
+    Canvas canvas,
+    double w,
+    double currentProgress,
+    List<MeasuringCupTick> ticks,
+  ) {
+    for (final tick in ticks) {
+      final reached = currentProgress + 0.005 >= tick.fraction;
+      final isTopMark = tick.fraction >= 0.999;
+
       final tickPaint = Paint()
         ..color = reached
             ? AppColors.cyanLight.withValues(alpha: isTopMark ? 0.9 : 0.65)
@@ -657,17 +944,14 @@ class _WaterlineVesselPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round;
 
       canvas.drawLine(
-        Offset(w - tickLength, y),
-        Offset(w, y),
+        Offset(w - tick.tickLength, tick.tickY),
+        Offset(w, tick.tickY),
         tickPaint,
       );
 
-      final mlValue = HomeFormatters.measuringCupTickMl(goalMl, fraction);
-      final label = HomeFormatters.formatMl(mlValue);
-
       final tp = TextPainter(
         text: TextSpan(
-          text: label,
+          text: tick.label,
           style: TextStyle(
             fontFamily: AppTextStyles.fontText,
             fontSize: 12,
@@ -683,10 +967,7 @@ class _WaterlineVesselPainter extends CustomPainter {
         maxLines: 1,
       )..layout();
 
-      tp.paint(
-        canvas,
-        Offset(w - tickLength - 4 - tp.width, y - tp.height / 2),
-      );
+      tp.paint(canvas, tick.labelRect.topLeft);
     }
   }
 
@@ -698,6 +979,7 @@ class _WaterlineVesselPainter extends CustomPainter {
     required double tiltRad,
     required double breathScale,
   }) {
+    final dropWidth = geometry.dropWidth;
     final dropH = dropWidth * 1.13;
     // Buoyantly nestled in the waterline (lower ~40% gently submerged so the
     // drop sits in the water and its tip stays cleanly below the top bar).
@@ -766,10 +1048,11 @@ class _WaterlineVesselPainter extends CustomPainter {
       );
     }
 
-    // Translucent navy vessel shell of the drop
+    // 100% opaque navy body shell so the waterline is completely hidden behind
+    // the drop (never cutting across the drop's face at 0% or 10%).
     canvas.drawPath(
       dropPath,
-      Paint()..color = const Color(0xCC0A223A),
+      Paint()..color = const Color(0xFF0A223A),
     );
 
     // Inner living fill level reflecting today's hydration (at least a tiny
@@ -885,16 +1168,6 @@ class _WaterlineVesselPainter extends CustomPainter {
     );
 
     canvas.restore();
-
-    // Subtle waterline contact glint beneath the floating drop
-    canvas.drawLine(
-      Offset(centerX - dropWidth * 0.34, surfaceY),
-      Offset(centerX + dropWidth * 0.34, surfaceY),
-      Paint()
-        ..color = AppColors.cyanLight.withValues(alpha: isGoal ? 0.9 : 0.65)
-        ..strokeWidth = 2.0
-        ..strokeCap = StrokeCap.round,
-    );
   }
 
   @override
@@ -905,10 +1178,11 @@ class _WaterlineVesselPainter extends CustomPainter {
         oldDelegate.animateAmbient != animateAmbient ||
         oldDelegate.waterTopColor != waterTopColor ||
         oldDelegate.crestColor != crestColor ||
-        oldDelegate.waterTopY != waterTopY ||
-        oldDelegate.waterBottomY != waterBottomY ||
-        oldDelegate.goalMl != goalMl ||
-        oldDelegate.dropWidth != dropWidth ||
+        oldDelegate.heroTextRect != heroTextRect ||
+        oldDelegate.geometry.waterTopY != geometry.waterTopY ||
+        oldDelegate.geometry.waterBottomY != geometry.waterBottomY ||
+        oldDelegate.geometry.goalMl != geometry.goalMl ||
+        oldDelegate.geometry.dropWidth != geometry.dropWidth ||
         oldDelegate.isGoal != isGoal ||
         oldDelegate.isLow != isLow ||
         oldDelegate.isNight != isNight;
