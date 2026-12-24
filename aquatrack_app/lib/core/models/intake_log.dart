@@ -135,7 +135,7 @@ class IntakeLog {
       case 'coffee':
         return 'Cà phê';
       case 'juice':
-        return 'Nước trái cây';
+        return 'Nước ép';
       case 'sports_drink':
         return 'Nước thể thao';
       case 'other':

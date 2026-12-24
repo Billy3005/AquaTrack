@@ -35,7 +35,7 @@ class HomeFormatters {
       case 'coffee':
         return 'Cà phê';
       case 'juice':
-        return 'Nước trái cây';
+        return 'Nước ép';
       case 'milk':
         return 'Sữa';
       case 'soda':

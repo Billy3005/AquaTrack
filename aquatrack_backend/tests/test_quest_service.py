@@ -91,6 +91,21 @@ def test_week_strip_derives_pct_from_effective_not_stale_column(db, user):
     assert today["progress_pct"] == 106
 
 
+def test_week_strip_marks_days_before_signup(db, user):
+    import datetime
+
+    # Signed up late on Thursday 05-28 UTC, already Friday 05-29 in Vietnam.
+    user.created_at = datetime.datetime(
+        2026, 5, 28, 20, 0, tzinfo=datetime.timezone.utc
+    )
+    user.timezone = "Asia/Ho_Chi_Minh"
+    db.commit()
+
+    strip = _strip_for(db, user)
+    before = [d for d, day in strip.items() if day.get("before_signup")]
+    assert before == ["2026-05-25", "2026-05-26", "2026-05-27", "2026-05-28"]
+
+
 # --- period / windowing -------------------------------------------------
 
 

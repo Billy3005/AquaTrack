@@ -13,10 +13,8 @@ import '../services/social_service.dart';
 /// Bottom sheet displaying the user's referral code with copy and share actions
 /// (ADR-0007).
 Future<void> showInviteFriendsSheet(BuildContext context) {
-  return showModalBottomSheet(
+  return showAppBottomSheet(
     context: context,
-    backgroundColor: Colors.transparent,
-    isScrollControlled: true,
     builder: (_) => const _InviteFriendsSheet(),
   );
 }

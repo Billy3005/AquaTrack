@@ -40,20 +40,16 @@ Future<void> showSlotEditSheet(
   WidgetRef ref, {
   ReminderSlot? existing,
 }) {
-  return showModalBottomSheet<void>(
+  return showAppBottomSheet<void>(
     context: context,
-    backgroundColor: Colors.transparent,
-    isScrollControlled: true,
     builder: (_) => SlotEditSheet(existing: existing),
   );
 }
 
 /// Generate a fresh schedule from a waking window.
 Future<void> showSuggestionSheet(BuildContext context, WidgetRef ref) {
-  return showModalBottomSheet<void>(
+  return showAppBottomSheet<void>(
     context: context,
-    backgroundColor: Colors.transparent,
-    isScrollControlled: true,
     builder: (_) => const SuggestionSheet(),
   );
 }

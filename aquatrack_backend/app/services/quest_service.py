@@ -352,6 +352,10 @@ def build_week_strip(db: Session, user: User, now: datetime) -> list:
     monday = today_local - timedelta(days=today_local.weekday())
     week_dates = [monday + timedelta(days=i) for i in range(7)]
 
+    signup_day = (
+        to_utc(user.created_at).astimezone(tz).date() if user.created_at else None
+    )
+
     # Fetch all DailySummary rows for this week in one query.
     summaries = {
         s.date: s
@@ -402,6 +406,7 @@ def build_week_strip(db: Session, user: User, now: datetime) -> list:
                     "date_iso": day_date.isoformat(),
                     "status": status,
                     "progress_pct": pct,
+                    "before_signup": bool(signup_day and day_date < signup_day),
                 }
             )
     return strip

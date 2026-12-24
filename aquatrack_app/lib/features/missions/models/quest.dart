@@ -53,12 +53,14 @@ class WeekDayStatus {
   final String dateIso; // "2026-05-25"
   final String status; // "done" | "partial" | "today" | "future"
   final int? progressPct; // 0–100, null for future
+  final bool beforeSignup; // the account did not exist yet
 
   const WeekDayStatus({
     required this.dayLabel,
     required this.dateIso,
     required this.status,
     this.progressPct,
+    this.beforeSignup = false,
   });
 
   factory WeekDayStatus.fromJson(Map<String, dynamic> json) => WeekDayStatus(
@@ -66,6 +68,7 @@ class WeekDayStatus {
         dateIso: json['date_iso'] as String,
         status: json['status'] as String,
         progressPct: (json['progress_pct'] as num?)?.toInt(),
+        beforeSignup: json['before_signup'] as bool? ?? false,
       );
 }
 

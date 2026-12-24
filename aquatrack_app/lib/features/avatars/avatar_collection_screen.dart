@@ -195,10 +195,8 @@ class AvatarCollectionScreen extends ConsumerWidget {
 
   void _showDetail(BuildContext context, AquaAvatarSpec spec) {
     HapticFeedback.selectionClick();
-    showModalBottomSheet<void>(
+    showAppBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
       builder: (_) => _AvatarDetailSheet(spec: spec),
     );
   }

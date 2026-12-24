@@ -26,10 +26,8 @@ class AmountStepper extends StatelessWidget {
   static const List<int> presets = kDrinkVolumePresets;
 
   void _openCustomInputSheet(BuildContext context) {
-    showModalBottomSheet<void>(
+    showAppBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.overlay,
       builder: (_) => _CustomAmountSheet(
         initialAmount: currentAmount,
         onConfirm: onAmountChanged,

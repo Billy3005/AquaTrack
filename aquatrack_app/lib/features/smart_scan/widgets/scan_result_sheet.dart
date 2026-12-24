@@ -75,10 +75,8 @@ class _ScanResultPanelState extends State<ScanResultPanel> {
   }
 
   void _openAmountEditor() {
-    showModalBottomSheet<void>(
+    showAppBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.overlay,
       builder: (_) => _ScanAmountEditorSheet(
         initialMl: _ml,
         onConfirm: (value) => setState(() => _ml = value),

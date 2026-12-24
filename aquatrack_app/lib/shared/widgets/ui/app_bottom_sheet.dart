@@ -4,6 +4,26 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 
+/// Opens a sheet above the whole app, navigation bar included.
+///
+/// Dialogs open on the root navigator. A sheet on the tab navigator instead
+/// loses the system Back button as soon as a dialog on top of it closes: Back
+/// then leaves the app with the sheet still open.
+Future<T?> showAppBottomSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    barrierLabel: 'Đóng',
+    builder: builder,
+  );
+}
+
 /// Standard modal bottom sheet wrapper with 24 px top radius, drag handle,
 /// safe bottom inset, and optional title.
 class AppBottomSheetScaffold extends StatelessWidget {

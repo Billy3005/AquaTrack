@@ -128,10 +128,8 @@ class _HomeScreenRedesignState extends ConsumerState<HomeScreenRedesign>
   }
 
   void _showEarlierDaysOutboxSheet() {
-    showModalBottomSheet<void>(
+    showAppBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (_) => _EarlierDaysOutboxSheet(
         onRetry: _handleRetryPendingLog,
         onDelete: (id) async {

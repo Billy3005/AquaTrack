@@ -450,41 +450,20 @@ class _ProfileScreenRedesignState extends ConsumerState<ProfileScreenRedesign> {
         ),
         const SizedBox(height: AppSpacing.sm),
         if (state.blockedByPermission) ...[
-          AppSurface(
-            borderColor: AppColors.warning.withValues(alpha: 0.6),
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(
-                      Icons.notifications_off_outlined,
-                      color: AppColors.warning,
-                      size: 20,
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Expanded(
-                      child: Text(
-                        'Quyền thông báo đang tắt. Hãy bật để nhận nhắc nhở đúng giờ.',
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          color: AppColors.textPrimary,
-                        ),
-                        softWrap: true,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                AppButton.primary(
-                  label: 'Bật thông báo',
-                  expand: true,
-                  onPressed: () =>
-                      ref.read(reminderProvider.notifier).ensurePermission(),
-                ),
-              ],
-            ),
+          _ReminderProblemCard(
+            message:
+                'Quyền thông báo đang tắt. Hãy bật để nhận nhắc nhở đúng giờ.',
+            actionLabel: 'Bật thông báo',
+            onAction: () =>
+                ref.read(reminderProvider.notifier).ensurePermission(),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ] else if (state.scheduleFailed) ...[
+          _ReminderProblemCard(
+            message:
+                'Máy chưa nhận lịch nhắc nên sẽ không có thông báo nào. Hãy thử lại.',
+            actionLabel: 'Đặt lại lịch nhắc',
+            onAction: () => ref.read(reminderProvider.notifier).retrySchedule(),
           ),
           const SizedBox(height: AppSpacing.sm),
         ],
@@ -634,6 +613,58 @@ class _ProfileScreenRedesignState extends ConsumerState<ProfileScreenRedesign> {
   }
 }
 
+/// Why no reminder will arrive, and the one thing that fixes it.
+class _ReminderProblemCard extends StatelessWidget {
+  final String message;
+  final String actionLabel;
+  final VoidCallback onAction;
+
+  const _ReminderProblemCard({
+    required this.message,
+    required this.actionLabel,
+    required this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AppSurface(
+      borderColor: AppColors.warning.withValues(alpha: 0.6),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.notifications_off_outlined,
+                color: AppColors.warning,
+                size: 20,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Text(
+                  message,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.textPrimary,
+                  ),
+                  softWrap: true,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AppButton.primary(
+            label: actionLabel,
+            expand: true,
+            onPressed: onAction,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ReminderSlotRow extends StatelessWidget {
   final ReminderSlot slot;
   final bool showDivider;
@@ -651,6 +682,10 @@ class _ReminderSlotRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppListRow(
       leading: Container(
+        // The font's digits differ in width; this keeps the labels aligned.
+        constraints: BoxConstraints(
+          minWidth: MediaQuery.textScalerOf(context).scale(62),
+        ),
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.xs,
           vertical: 6,
@@ -668,6 +703,7 @@ class _ReminderSlotRow extends StatelessWidget {
         ),
         child: Text(
           slot.timeLabel,
+          textAlign: TextAlign.center,
           style: AppTextStyles.labelLarge.copyWith(
             color: slot.enabled ? AppColors.cyanLight : AppColors.textSecondary,
             fontFeatures: AppTextStyles.tabularFigures,

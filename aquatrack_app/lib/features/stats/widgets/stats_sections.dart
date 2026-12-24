@@ -149,7 +149,7 @@ class StatsLiquidSection extends StatelessWidget {
     'water': 'Nước lọc',
     'tea': 'Trà',
     'coffee': 'Cà phê',
-    'juice': 'Nước trái cây',
+    'juice': 'Nước ép',
     'smoothie': 'Sinh tố',
     'milk': 'Sữa',
     'soda': 'Nước ngọt',

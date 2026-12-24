@@ -28,6 +28,7 @@ class WeekDayStatus(BaseModel):
     date_iso: str  # "2026-05-25"
     status: str  # "done" | "partial" | "today" | "future"
     progress_pct: Optional[int] = None  # 0–100, None for future days
+    before_signup: bool = False  # the account did not exist yet, so not missed
 
 
 class QuestsResponse(BaseModel):

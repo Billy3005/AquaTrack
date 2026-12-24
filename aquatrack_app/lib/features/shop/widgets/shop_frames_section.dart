@@ -47,10 +47,8 @@ class ShopFramesSection extends ConsumerWidget {
               data: (shop) => _FrameGrid(
                 shop: shop,
                 avatar: avatar,
-                onOpen: (frame) => showModalBottomSheet<void>(
+                onOpen: (frame) => showAppBottomSheet<void>(
                   context: context,
-                  isScrollControlled: true,
-                  backgroundColor: Colors.transparent,
                   builder: (_) => _FrameSheet(frame: frame, avatar: avatar),
                 ),
               ),

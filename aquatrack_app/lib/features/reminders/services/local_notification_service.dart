@@ -34,7 +34,7 @@ class LocalNotificationService {
       debugPrint('⏰ LocalNotification: tz fallback (UTC): $e');
     }
 
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const android = AndroidInitializationSettings('ic_stat_water');
     const ios = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestBadgePermission: false,
@@ -103,7 +103,8 @@ class LocalNotificationService {
         // channel at creation time — changing it later needs a NEW channel id
         // (see ADR 0001). Pre-release: just uninstall + reinstall to refresh.
         // File lives at android/app/src/main/res/raw/aquatrack_alert.wav
-        // (referenced WITHOUT extension).
+        // (referenced WITHOUT extension) and is listed in raw/keep.xml, or the
+        // release build drops it.
         sound: RawResourceAndroidNotificationSound('aquatrack_alert'),
       ),
       // iOS: file must be added to the Runner target's "Copy Bundle Resources"

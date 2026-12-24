@@ -190,9 +190,8 @@ class FriendsListSection extends StatelessWidget {
 
   void _showSortSheet(BuildContext context) {
     HapticFeedback.lightImpact();
-    showModalBottomSheet<void>(
+    showAppBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.transparent,
       builder: (sheetContext) => AppBottomSheetScaffold(
         title: 'Sắp xếp bạn bè',
         child: Column(

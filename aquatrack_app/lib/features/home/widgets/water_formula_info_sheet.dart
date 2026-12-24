@@ -5,15 +5,14 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/number_format.dart';
+import '../../../shared/widgets/ui/app_bottom_sheet.dart';
 
 /// Public, plain-language explanation of how Wafubi derives a daily drink goal.
 /// Mirrors aquatrack_backend/aquatrack-water-formula.md and computes its worked
 /// example directly via calculateWaterGoal().
 void showWaterFormulaInfoSheet(BuildContext context) {
-  showModalBottomSheet<void>(
+  showAppBottomSheet<void>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.overlay,
     builder: (_) => const _WaterFormulaSheet(),
   );
 }

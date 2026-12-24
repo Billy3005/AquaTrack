@@ -278,7 +278,9 @@ class MissionsWeekStrip extends StatelessWidget {
           final isDone = day.status == 'done';
           final isToday = day.status == 'today';
           final isPartial = day.status == 'partial';
-          final isMissed = day.status == 'future' && isPastDate;
+          final isBeforeSignup = day.beforeSignup;
+          final isMissed =
+              day.status == 'future' && isPastDate && !isBeforeSignup;
 
           final Color circleFill;
           final Color borderColor;
@@ -315,7 +317,7 @@ class MissionsWeekStrip extends StatelessWidget {
             borderColor = AppColors.borderColor;
             icon = null;
             iconColor = AppColors.disabled;
-            stateWord = 'chưa tới';
+            stateWord = isBeforeSignup ? 'chưa dùng Wafubi' : 'chưa tới';
           }
 
           return Expanded(
@@ -390,138 +392,144 @@ class QuestItemRow extends StatelessWidget {
     final progressLabel =
         '${formatThousands(quest.progress)} / ${formatThousands(quest.target)}$unitSuffix';
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Icon(
-                      isClaimed
-                          ? Icons.check_circle_rounded
-                          : (isReady
-                              ? Icons.card_giftcard_rounded
-                              : Icons.radio_button_unchecked_rounded),
-                      size: 20,
-                      color: isClaimed
-                          ? AppColors.success
-                          : (isReady
-                              ? AppColors.cyanLight
-                              : AppColors.textSecondary),
+    // One stop per quest for screen readers, instead of the whole list at once.
+    return Semantics(
+      container: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Icon(
+                        isClaimed
+                            ? Icons.check_circle_rounded
+                            : (isReady
+                                ? Icons.card_giftcard_rounded
+                                : Icons.radio_button_unchecked_rounded),
+                        size: 20,
+                        color: isClaimed
+                            ? AppColors.success
+                            : (isReady
+                                ? AppColors.cyanLight
+                                : AppColors.textSecondary),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          quest.name,
-                          style: AppTextStyles.titleMedium.copyWith(
-                            color: isClaimed
-                                ? AppColors.textSecondary
-                                : AppColors.textPrimary,
-                          ),
-                          softWrap: true,
-                        ),
-                        if (quest.description.isNotEmpty) ...[
-                          const SizedBox(height: 2),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            quest.description,
-                            style: AppTextStyles.bodyMedium.copyWith(
-                              color: AppColors.textSecondary,
+                            quest.name,
+                            style: AppTextStyles.titleMedium.copyWith(
+                              color: isClaimed
+                                  ? AppColors.textSecondary
+                                  : AppColors.textPrimary,
                             ),
                             softWrap: true,
                           ),
+                          if (quest.description.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              quest.description,
+                              style: AppTextStyles.bodyMedium.copyWith(
+                                color: AppColors.textSecondary,
+                              ),
+                              softWrap: true,
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              // Progress & rewards meta line (wraps safely at large text scale)
-              Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.xxs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    isClaimed ? 'Đã nhận thưởng' : progressLabel,
-                    style: AppTextStyles.labelSmall.copyWith(
-                      color: isClaimed
-                          ? AppColors.success
-                          : AppColors.textSecondary,
-                      fontFeatures: AppTextStyles.tabularFigures,
-                    ),
-                  ),
-                  if (!isReady && quest.rewardCoin > 0)
-                    Text(
-                      '+${formatThousands(quest.rewardCoin)} xu',
-                      style: AppTextStyles.labelSmall.copyWith(
-                        color: isClaimed
-                            ? AppColors.textSecondary
-                            : AppColors.warning,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: AppTextStyles.tabularFigures,
                       ),
                     ),
-                  if (!isReady && quest.rewardXp > 0)
-                    Text(
-                      '+${formatThousands(quest.rewardXp)} XP',
-                      style: AppTextStyles.labelSmall.copyWith(
-                        color: isClaimed
-                            ? AppColors.textSecondary
-                            : AppColors.xpPurpleLight,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: AppTextStyles.tabularFigures,
-                      ),
-                    ),
-                ],
-              ),
-              if (!isReady && !isClaimed) ...[
-                const SizedBox(height: AppSpacing.xs),
-                ClipRRect(
-                  borderRadius: AppRadius.pill,
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 4,
-                    backgroundColor: AppColors.surfaceLight,
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                      AppColors.cyan,
-                    ),
-                  ),
+                  ],
                 ),
-              ],
-              if (isReady) ...[
                 const SizedBox(height: AppSpacing.sm),
-                AppButton.primary(
-                  label: buildClaimButtonLabel(quest),
-                  isLoading: isClaiming,
-                  expand: true,
-                  onPressed:
-                      claimingId == null ? () => onClaim(quest.id) : null,
+                // Progress & rewards meta line (wraps safely at large text scale)
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xxs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      isClaimed ? 'Đã nhận thưởng' : progressLabel,
+                      style: AppTextStyles.labelSmall.copyWith(
+                        color: isClaimed
+                            ? AppColors.success
+                            : AppColors.textSecondary,
+                        fontFeatures: AppTextStyles.tabularFigures,
+                      ),
+                    ),
+                    if (!isReady && quest.rewardCoin > 0)
+                      Text(
+                        '+${formatThousands(quest.rewardCoin)} xu',
+                        style: AppTextStyles.labelSmall.copyWith(
+                          color: isClaimed
+                              ? AppColors.textSecondary
+                              : AppColors.warning,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: AppTextStyles.tabularFigures,
+                        ),
+                      ),
+                    if (!isReady && quest.rewardXp > 0)
+                      Text(
+                        '+${formatThousands(quest.rewardXp)} XP',
+                        style: AppTextStyles.labelSmall.copyWith(
+                          color: isClaimed
+                              ? AppColors.textSecondary
+                              : AppColors.xpPurpleLight,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: AppTextStyles.tabularFigures,
+                        ),
+                      ),
+                  ],
                 ),
+                if (!isReady && !isClaimed) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  ExcludeSemantics(
+                    child: ClipRRect(
+                      borderRadius: AppRadius.pill,
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 4,
+                        backgroundColor: AppColors.surfaceLight,
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                          AppColors.cyan,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                if (isReady) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  AppButton.primary(
+                    label: buildClaimButtonLabel(quest),
+                    isLoading: isClaiming,
+                    expand: true,
+                    onPressed:
+                        claimingId == null ? () => onClaim(quest.id) : null,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-        if (showDivider)
-          const Divider(
-            height: 1,
-            thickness: 1,
-            color: AppColors.dividerColor,
-            indent: AppSpacing.md,
-            endIndent: AppSpacing.md,
-          ),
-      ],
+          if (showDivider)
+            const Divider(
+              height: 1,
+              thickness: 1,
+              color: AppColors.dividerColor,
+              indent: AppSpacing.md,
+              endIndent: AppSpacing.md,
+            ),
+        ],
+      ),
     );
   }
 }

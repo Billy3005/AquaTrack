@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/error/crash_reporter.dart';
 import '../data/hydration_schedule_store.dart';
 import '../data/reminder_slot.dart';
 import '../services/local_notification_service.dart';
@@ -24,12 +25,16 @@ class ReminderState {
   final bool permissionGranted;
   final bool loading;
 
+  /// The phone refused the last schedule, so nothing will ring.
+  final bool scheduleFailed;
+
   const ReminderState({
     this.slots = const [],
     this.wakeMinutes = HydrationScheduleStore.defaultWakeMinutes,
     this.sleepMinutes = HydrationScheduleStore.defaultSleepMinutes,
     this.permissionGranted = false,
     this.loading = true,
+    this.scheduleFailed = false,
   });
 
   int get activeCount => slots.where((s) => s.enabled).length;
@@ -44,6 +49,7 @@ class ReminderState {
     int? sleepMinutes,
     bool? permissionGranted,
     bool? loading,
+    bool? scheduleFailed,
   }) {
     return ReminderState(
       slots: slots ?? this.slots,
@@ -51,6 +57,7 @@ class ReminderState {
       sleepMinutes: sleepMinutes ?? this.sleepMinutes,
       permissionGranted: permissionGranted ?? this.permissionGranted,
       loading: loading ?? this.loading,
+      scheduleFailed: scheduleFailed ?? this.scheduleFailed,
     );
   }
 }
@@ -176,6 +183,8 @@ class ReminderNotifier extends Notifier<ReminderState> {
     await _safeSync();
   }
 
+  Future<void> retrySchedule() => _safeSync();
+
   /// Persist [slots], ensure permission if anything is enabled, then resync.
   Future<void> _commit(List<ReminderSlot> slots) async {
     final sorted = _sorted(slots);
@@ -202,8 +211,11 @@ class ReminderNotifier extends Notifier<ReminderState> {
       } else {
         await _service.cancelAll();
       }
-    } catch (e) {
+      state = state.copyWith(scheduleFailed: false);
+    } catch (e, stack) {
       debugPrint('ReminderProvider: syncSchedule failed: $e');
+      CrashReporter.report(e, stack);
+      state = state.copyWith(scheduleFailed: state.hasEnabled);
     }
   }
 }

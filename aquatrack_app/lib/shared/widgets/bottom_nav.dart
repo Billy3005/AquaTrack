@@ -12,6 +12,7 @@ import '../../features/level/providers/level_provider.dart';
 import '../../features/level/widgets/level_up_overlay.dart';
 import '../../features/onboarding/walkthrough_overlay.dart';
 import '../../features/onboarding/walkthrough_targets.dart';
+import '../../features/reminders/providers/reminder_provider.dart';
 import 'ui/ui.dart';
 
 /// Bottom Navigation Wrapper.
@@ -108,6 +109,9 @@ class _BottomNavigationWrapperState
   @override
   void initState() {
     super.initState();
+    // Puts the reminders back if an update or the system dropped them. Never
+    // asks for permission here.
+    ref.read(reminderProvider);
     // The shell mounts once per session, so this runs once. Deferred to after
     // the frame because the tour measures the tabs it points at, and only
     // fired on Home so the first thing a new user sees is not an overlay on
@@ -166,29 +170,39 @@ class _BottomNavigationWrapperState
     // Highlight "Thêm" when a sheet destination is active.
     final onMoreRoute = moreRoutes.any((t) => t.route == location);
 
-    return Scaffold(
-      body: widget.child,
-      bottomNavigationBar: WafubiBottomNavBar(
-        selectedIndex: selectedIndex,
-        onMoreRoute: onMoreRoute,
-        tabKeys: _tabKeys,
-        onSelectTab: (route) {
-          HapticFeedback.lightImpact();
-          context.go(route);
-        },
-        onOpenMore: () {
-          HapticFeedback.lightImpact();
-          _showMoreSheet(context, location);
-        },
+    return AppBackScope(
+      // Back on another tab returns to Home; only Home leaves the app.
+      enabled: location != '/',
+      onBack: () => context.go('/'),
+      child: Scaffold(
+        // The tab navigator reports "nothing to pop" on every tab change, which
+        // would hand Back over to Android although this screen wants it.
+        body: NotificationListener<NavigationNotification>(
+          onNotification: (notification) =>
+              location != '/' && !notification.canHandlePop,
+          child: widget.child,
+        ),
+        bottomNavigationBar: WafubiBottomNavBar(
+          selectedIndex: selectedIndex,
+          onMoreRoute: onMoreRoute,
+          tabKeys: _tabKeys,
+          onSelectTab: (route) {
+            HapticFeedback.lightImpact();
+            context.go(route);
+          },
+          onOpenMore: () {
+            HapticFeedback.lightImpact();
+            _showMoreSheet(context, location);
+          },
+        ),
       ),
     );
   }
 
   /// Bottom sheet listing the secondary destinations (Thống kê, Cấp độ).
   void _showMoreSheet(BuildContext context, String currentLocation) {
-    showModalBottomSheet<void>(
+    showAppBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.transparent,
       builder: (sheetContext) => AppBottomSheetScaffold(
         title: 'Thêm mục',
         padding: const EdgeInsets.fromLTRB(

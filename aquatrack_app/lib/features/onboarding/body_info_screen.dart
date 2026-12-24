@@ -92,10 +92,10 @@ class _BodyInfoScreenState extends ConsumerState<BodyInfoScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: _step == 0,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_saving) _goTo(_step - 1);
+    return AppBackScope(
+      enabled: _step > 0,
+      onBack: () {
+        if (!_saving) _goTo(_step - 1);
       },
       child: Scaffold(
         backgroundColor: AppColors.background,
