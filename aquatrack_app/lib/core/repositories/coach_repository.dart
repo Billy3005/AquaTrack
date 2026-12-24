@@ -414,7 +414,7 @@ class CoachRepository {
       {
         'type': 'organ_health',
         'message':
-            'Thận của bạn cần được "tưới nước" thường xuyên! Kiểm tra Body Map để xem chi tiết nhé 🫘',
+            'Phổi, thận hay não chứa bao nhiêu nước? Xem trong mục Nước trong cơ thể.',
         'priority': 'medium',
         'action': 'show_body_map',
       },

@@ -1,6 +1,6 @@
 # Chính sách quyền riêng tư — Wafubi
 
-**Cập nhật lần cuối:** 08/08/2026
+**Cập nhật lần cuối:** 24/12/2026
 **Áp dụng cho:** ứng dụng Wafubi trên Android (`com.wafubi.app`)
 
 Wafubi là ứng dụng theo dõi lượng nước uống. Tài liệu này nói rõ ứng dụng
@@ -69,6 +69,23 @@ Máy chủ ghi nhật ký kỹ thuật thông thường (thời điểm, đườ
 thái) để vận hành và chống lạm dụng. Nếu bạn bật nhắc nhở, ứng dụng lưu một mã
 thiết bị để gửi thông báo.
 
+### 1.7 Báo cáo lỗi
+
+Khi ứng dụng hoặc máy chủ gặp lỗi, một báo cáo kỹ thuật được tự động gửi tới
+dịch vụ **Sentry** để chúng tôi tìm và sửa lỗi. Báo cáo gồm:
+
+- Loại lỗi và vị trí lỗi trong mã nguồn, thời điểm xảy ra
+- Phiên bản ứng dụng, dòng máy, phiên bản Android, ngôn ngữ, múi giờ và tình
+  trạng máy lúc đó
+  (ví dụ bộ nhớ còn trống)
+- Một mã cài đặt ngẫu nhiên, để biết một lỗi ảnh hưởng tới bao nhiêu máy
+
+Ứng dụng cũng báo cho Sentry khi được mở và đóng, để tính tỉ lệ phiên không lỗi.
+
+Chúng tôi cấu hình để báo cáo **không kèm** tên, email, mật khẩu, thông tin cơ
+thể, lịch sử uống nước, ảnh hay tin nhắn với AI Coach. Như mọi kết nối mạng, máy
+chủ Sentry nhìn thấy địa chỉ IP khi nhận báo cáo; ứng dụng không ghi IP vào đó.
+
 ---
 
 ## 2. Chúng tôi KHÔNG làm gì
@@ -93,6 +110,7 @@ thiết bị để gửi thông báo.
 | **Railway** | Toàn bộ dữ liệu tài khoản (nhà cung cấp hạ tầng) | Chạy máy chủ và cơ sở dữ liệu |
 | **Cloudflare R2** | Ảnh Smart Scan | Lưu trữ ảnh |
 | **Brevo** | Địa chỉ email | Gửi mã đặt lại mật khẩu |
+| **Sentry** (máy chủ tại EU) | Báo cáo lỗi kỹ thuật, xem mục 1.7 | Phát hiện và sửa lỗi |
 
 Chúng tôi không gửi dữ liệu của bạn cho bên nào khác ngoài danh sách trên.
 

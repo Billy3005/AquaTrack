@@ -6,7 +6,9 @@ mission avatars are never ownable yet.
 """
 
 import pytest
+from sqlalchemy.orm import Session
 
+from app.models.user import User
 from app.services.avatar_service import AvatarPurchaseError, AvatarService
 
 
@@ -69,3 +71,45 @@ def test_dual_unlock_owned_by_level_or_coin(db, user):
 
 def test_unknown_avatar_never_owned(db, user):
     assert AvatarService.is_owned(user, "avatar_1") is False
+
+
+def test_purchase_uses_the_stored_balance_not_a_stale_copy(db, user):
+    """Two purchases sent together each start from their own copy of the user.
+    The second must see what the first already spent and bought."""
+    user.coins = 1200
+    db.commit()
+
+    other = Session(bind=db.get_bind())
+    try:
+        stale = other.get(User, user.id)
+        assert stale.coins == 1200  # loaded before the first purchase lands
+
+        AvatarService.purchase(db, user, "hai_lam")  # 900, leaves 300
+
+        with pytest.raises(AvatarPurchaseError):
+            AvatarService.purchase(other, stale, "thuy_linh")  # costs 1100
+    finally:
+        other.close()
+
+    db.refresh(user)
+    assert user.coins == 300
+    assert user.owned_avatars == ["hai_lam"]
+
+
+def test_same_avatar_is_never_charged_twice(db, user):
+    user.coins = 5000
+    db.commit()
+
+    other = Session(bind=db.get_bind())
+    try:
+        stale = other.get(User, user.id)
+        assert stale.owned_avatars in (None, [])
+        AvatarService.purchase(db, user, "hai_lam")
+        with pytest.raises(AvatarPurchaseError):
+            AvatarService.purchase(other, stale, "hai_lam")
+    finally:
+        other.close()
+
+    db.refresh(user)
+    assert user.coins == 4100
+    assert user.owned_avatars == ["hai_lam"]

@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/body_map/providers/body_map_provider.dart';
 import '../../features/coach/providers/coach_chat_provider.dart';
 import '../../features/coach/providers/coach_provider.dart';
 import '../../features/friends/providers/friends_provider.dart';
@@ -34,9 +33,8 @@ void resetUserSession(WidgetRef ref) {
   // Social
   ref.invalidate(friendsNotifierProvider);
   ref.invalidate(notificationsProvider);
-  // Stats, coach history, body map
+  // Stats, coach history
   ref.invalidate(statsNotifierProvider);
   ref.invalidate(coachNotifierProvider);
   ref.invalidate(coachChatNotifierProvider);
-  ref.invalidate(bodyMapNotifierProvider);
 }

@@ -6,13 +6,19 @@ import 'dart:async';
 import 'package:aquatrack_app/core/services/insight_engine.dart';
 import 'package:aquatrack_app/core/theme/app_theme.dart';
 import 'package:aquatrack_app/features/home/providers/home_provider.dart';
+import 'package:aquatrack_app/features/onboarding/body_info_screen.dart';
+import 'package:aquatrack_app/features/onboarding/walkthrough_overlay.dart';
+import 'package:aquatrack_app/features/profile/edit_body_info_screen.dart';
 import 'package:aquatrack_app/shared/models/daily_summary.dart';
 import 'package:aquatrack_app/shared/widgets/bottom_nav.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../features/auth/auth_screens_test.dart' show tapText;
+import '../features/body_map/body_map_test.dart' show bodyMapApp;
 import '../features/home/home_test_helpers.dart';
+import '../features/profile/body_info_test_helpers.dart';
 import 'screenshot_helpers.dart';
 
 void main() {
@@ -287,4 +293,141 @@ void main() {
       ),
     );
   });
+
+  for (final (size, scale) in const [
+    (Size(412, 915), 1.0),
+    (Size(320, 568), 1.3),
+  ]) {
+    final suffix = '${size.width.toInt()}x${size.height.toInt()}';
+
+    testWidgets('body info $suffix', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      Future<GlobalKey> open(Widget screen, FakeProfileNotifier data) async {
+        final key = GlobalKey();
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: key,
+            child: bodyInfoApp(screen, data, scale: scale),
+          ),
+        );
+        await tester.pumpAndSettle();
+        return key;
+      }
+
+      Future<void> shot(GlobalKey key, String name) async {
+        expect(tester.takeException(), isNull);
+        await captureReviewPng(
+          tester,
+          boundaryKey: key,
+          filename: 'body_${name}_$suffix.png',
+        );
+      }
+
+      Future<void> tap(String text) async {
+        await tapText(tester, text);
+        await tester.pumpAndSettle();
+      }
+
+      var key = await open(
+        const BodyInfoScreen(),
+        FakeProfileNotifier(placeholderProfile)..fail = true,
+      );
+      await tap('Nữ');
+      await shot(key, '1_body');
+      await tap('Tiếp tục');
+      await shot(key, '2_lifestyle');
+      await tap('Tiếp tục');
+      await tap('Bệnh thận');
+      await shot(key, '3_health');
+      await tap('Bệnh thận');
+      await tap('Tiếp tục');
+      await shot(key, '4_review');
+      await tap('Dùng mục tiêu này');
+      await shot(key, '5_failed');
+
+      key = await open(
+        const EditBodyInfoScreen(),
+        FakeProfileNotifier(savedProfile),
+      );
+      await tap('Nam');
+      await shot(key, '6_edit');
+      await tap('Vừa');
+      await shot(key, '7_edit_end');
+    });
+
+    testWidgets('body map $suffix', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(key: key, child: bodyMapApp(scale: scale)),
+      );
+      await tester.pumpAndSettle();
+      for (final (i, part) in ['', 'Phổi', 'Thận', 'Da'].indexed) {
+        if (part.isNotEmpty) await tapText(tester, part);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await captureReviewPng(
+          tester,
+          boundaryKey: key,
+          filename: 'map_${i}_$suffix.png',
+        );
+      }
+    });
+
+    testWidgets('walkthrough $suffix', (tester) async {
+      final target = GlobalKey();
+      final key = GlobalKey();
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            builder: (_, child) => MediaQuery.withClampedTextScaling(
+              minScaleFactor: scale,
+              maxScaleFactor: scale,
+              child: child!,
+            ),
+            home: Scaffold(
+              bottomNavigationBar: WafubiBottomNavBar(
+                selectedIndex: 0,
+                onMoreRoute: false,
+                tabKeys: [target],
+                onSelectTab: (_) {},
+                onOpenMore: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      final first = WalkthroughHost.defaultSteps.first;
+      WalkthroughHost.show(
+        tester.element(find.byType(Scaffold)),
+        steps: [
+          for (var i = 0; i < 2; i++)
+            WalkthroughStep(
+              targetKey: target,
+              title: first.title,
+              body: first.body,
+            ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await captureReviewPng(
+        tester,
+        boundaryKey: key,
+        filename: 'walkthrough_$suffix.png',
+      );
+      await tester.tap(find.text('Bỏ qua'));
+      await tester.pumpAndSettle();
+    });
+  }
 }

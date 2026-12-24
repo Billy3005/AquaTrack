@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, kReleaseMode;
 
 /// Application configuration constants
 class AppConfig {
@@ -20,6 +20,15 @@ class AppConfig {
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration receiveTimeout =
       Duration(seconds: 90); // Increased for AI responses
+
+  // Crash reporting. This address can only receive reports, not read them.
+  // Off in debug unless passed with --dart-define=SENTRY_DSN=...
+  static const String sentryDsn = String.fromEnvironment(
+    'SENTRY_DSN',
+    defaultValue: kReleaseMode
+        ? 'https://d1daa61ba68e37cd3df01916429ecf74@o4512654884536320.ingest.de.sentry.io/4512654888337488'
+        : '',
+  );
 
   // Authentication
   static const String accessTokenKey = 'access_token';

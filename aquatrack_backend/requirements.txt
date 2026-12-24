@@ -1,8 +1,8 @@
 # FastAPI và dependencies
-fastapi==0.104.1
-uvicorn[standard]==0.24.0
-pydantic[email]==2.5.0  # [email] pulls email-validator, needed by EmailStr fields
-pydantic-settings==2.1.0
+fastapi==0.168.4
+uvicorn[standard]==0.58.0
+pydantic[email]==2.14.4  # [email] pulls email-validator, needed by EmailStr fields
+pydantic-settings==2.16.4
 
 # Database
 sqlalchemy==2.0.23
@@ -10,9 +10,9 @@ psycopg2-binary==2.9.9
 alembic==1.13.1
 
 # Authentication
-python-jose[cryptography]==3.3.0
+python-jose[cryptography]==3.5.0
 passlib[bcrypt,argon2]==1.7.4  # security.py hashes with argon2 -> needs argon2-cffi
-python-multipart==0.0.6
+python-multipart==0.0.37
 
 # CORS handled by Starlette's built-in CORSMiddleware (ships with FastAPI) —
 # no extra package needed; python-cors/fastapi-cors were unused and unpublished.
@@ -29,14 +29,16 @@ boto3==1.35.49
 
 # Production Features
 psutil==5.9.6  # System monitoring
-jinja2==3.1.2  # Email templates
+sentry-sdk==3.1.0  # Crash reporting; see app/core/crash_reporting.py
+jinja2==3.1.6  # Email templates
 
 # Utils
-python-dotenv==1.0.0
+python-dotenv==1.2.4
+tzdata  # Vietnam time must work even where the OS ships no time zones
 httpx==0.25.2
 
 # Image processing
-Pillow==10.1.0
+Pillow==13.0.0
 
 # Google Sign-In ID token verification (ADR 0006).
 # [requests] extra pulls the `requests` lib that google.auth.transport.requests

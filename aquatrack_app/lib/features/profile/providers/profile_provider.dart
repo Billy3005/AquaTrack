@@ -7,6 +7,7 @@ import '../../../core/di/app_providers.dart';
 import '../../../core/models/user.dart';
 import '../../home/providers/home_provider.dart';
 import '../../level/providers/level_provider.dart';
+import '../../../core/providers/user_stats_provider.dart';
 
 part 'profile_provider.g.dart';
 
@@ -44,6 +45,10 @@ class ProfileState {
   final List<String>? healthConditions;
   final int? coffeeCupsPerDay;
   final int? alcoholUnitsPerDay;
+  final String? veggieIntake;
+  // True once the real account data has arrived; false while the values are
+  // placeholders or the reduced offline copy, which must not be saved back.
+  final bool isLoaded;
   // Computed properties
   final int coins; // Real spendable coin balance from backend
   // Avatars bought with coins (level/streak unlocks are derived, not listed).
@@ -79,6 +84,8 @@ class ProfileState {
     this.healthConditions,
     this.coffeeCupsPerDay,
     this.alcoholUnitsPerDay,
+    this.veggieIntake,
+    this.isLoaded = false,
     this.coins = 0,
     this.ownedAvatars = const [],
   });
@@ -110,6 +117,7 @@ class ProfileState {
     List<String>? healthConditions,
     int? coffeeCupsPerDay,
     int? alcoholUnitsPerDay,
+    String? veggieIntake,
     int? coins,
     List<String>? ownedAvatars,
   }) {
@@ -140,6 +148,8 @@ class ProfileState {
       healthConditions: healthConditions ?? this.healthConditions,
       coffeeCupsPerDay: coffeeCupsPerDay ?? this.coffeeCupsPerDay,
       alcoholUnitsPerDay: alcoholUnitsPerDay ?? this.alcoholUnitsPerDay,
+      veggieIntake: veggieIntake ?? this.veggieIntake,
+      isLoaded: isLoaded,
       coins: coins ?? this.coins,
       ownedAvatars: ownedAvatars ?? this.ownedAvatars,
     );
@@ -442,6 +452,8 @@ class ProfileNotifier extends _$ProfileNotifier {
             healthConditions: user.healthConditions,
             coffeeCupsPerDay: user.coffeeCupsPerDay,
             alcoholUnitsPerDay: user.alcoholUnitsPerDay,
+            veggieIntake: userData['veggie_intake']?.toString(),
+            isLoaded: true,
             // Real spendable coin balance from backend
             coins: user.coins,
             ownedAvatars: _parseOwnedAvatars(userData),
@@ -503,6 +515,8 @@ class ProfileNotifier extends _$ProfileNotifier {
                   : null,
               coffeeCupsPerDay: userData['coffee_cups_per_day'] as int?,
               alcoholUnitsPerDay: userData['alcohol_units_per_day'] as int?,
+              veggieIntake: userData['veggie_intake']?.toString(),
+              isLoaded: true,
               // Real spendable coin balance from backend
               coins: userData['coins'] as int? ?? 0,
               ownedAvatars: _parseOwnedAvatars(userData),
@@ -717,6 +731,8 @@ class ProfileNotifier extends _$ProfileNotifier {
 
         // Refresh profile data to get updated calculated goal
         await refreshProfile();
+        // Home reads its goal from here and would keep showing the old one.
+        ref.invalidate(userStatsProvider);
       } else {
         throw Exception('Failed to update body info: ${response.statusCode}');
       }

@@ -11,5 +11,5 @@
 #   pip install -r requirements.txt
 #
 # The [cli] extra provides `mcp dev` (the MCP Inspector UI) for local testing.
-mcp[cli]>=1.2.0
+mcp[cli]>=1.2.0,<2  # 2.x renamed FastMCP
 httpx>=0.25

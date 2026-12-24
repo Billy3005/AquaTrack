@@ -57,53 +57,6 @@ class UserRepository {
     }
   }
 
-  /// Submit onboarding data
-  Future<User> submitOnboardingData({
-    required String gender,
-    required int age,
-    required int height,
-    required double weight,
-    required String activityLevel,
-    required String jobType,
-    required List<String> healthConditions,
-    required String veggieIntake,
-    required int coffeeCupsPerDay,
-    required int alcoholUnitsPerDay,
-  }) async {
-    AppLogger.info(_tag, 'Submitting onboarding data');
-
-    try {
-      final onboardingData = {
-        'gender': gender,
-        'age': age,
-        'height': height,
-        'weight': weight,
-        'activity_level': activityLevel,
-        'job_type': jobType,
-        'health_conditions': healthConditions,
-        'veggie_intake': veggieIntake,
-        'coffee_cups_per_day': coffeeCupsPerDay,
-        'alcohol_units_per_day': alcoholUnitsPerDay,
-      };
-
-      final response = await _apiService.put<User>(
-        '/users/profile',
-        data: onboardingData,
-        fromJson: (json) => User.fromJson(json as Map<String, dynamic>),
-      );
-
-      if (response.data != null) {
-        AppLogger.info(_tag, 'Onboarding data submitted successfully');
-        return response.data!;
-      } else {
-        throw Exception('Onboarding submission response data is null');
-      }
-    } catch (e) {
-      AppLogger.error(_tag, 'Failed to submit onboarding data', e);
-      rethrow;
-    }
-  }
-
   /// Permanently delete the signed-in account and all of its data.
   ///
   /// Irreversible. The server removes the account plus every row attached to

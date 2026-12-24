@@ -1,6 +1,7 @@
 import '../../../core/utils/logger.dart';
 import '../../../core/error/app_exceptions.dart';
 import '../data/auth_repository.dart';
+import 'auth_input.dart';
 import 'entities/user.dart';
 
 /// Auth domain service
@@ -52,7 +53,7 @@ class AuthService {
       );
     } catch (e) {
       AppLogger.error(_tag, 'Login failed for: $email', e);
-      return AuthResult.failure(_getAuthError(e));
+      return AuthResult.failure(authErrorMessage(e));
     }
   }
 
@@ -78,14 +79,24 @@ class AuthService {
       );
 
       // Perform registration
-      final user = await _authRepository.register(
-        email: email,
-        password: password,
-        username: username,
-        fullName: fullName,
-        dailyGoalMl: dailyGoalMl,
-        referralCode: referralCode,
-      );
+      Future<User> attempt(String name) => _authRepository.register(
+            email: email,
+            password: password,
+            username: name,
+            fullName: fullName,
+            dailyGoalMl: dailyGoalMl,
+            referralCode: referralCode,
+          );
+
+      // The username is derived from the email, so a clash is ours to solve:
+      // an@gmail.com and an@yahoo.com are different people.
+      User user;
+      try {
+        user = await attempt(username);
+      } catch (e) {
+        if (!isUsernameTaken(e)) rethrow;
+        user = await attempt(withRandomSuffix(username));
+      }
 
       AppLogger.info(_tag, 'Registration successful for: ${user.username}');
       return AuthResult.success(
@@ -98,7 +109,7 @@ class AuthService {
       );
     } catch (e) {
       AppLogger.error(_tag, 'Registration failed for: $email', e);
-      return AuthResult.failure(_getAuthError(e));
+      return AuthResult.failure(authErrorMessage(e));
     }
   }
 
@@ -115,7 +126,7 @@ class AuthService {
       return AuthResult.success(user: user, needsOnboarding: needsOnboarding);
     } catch (e) {
       AppLogger.error(_tag, 'Google sign-in failed', e);
-      return AuthResult.failure(_getAuthError(e));
+      return AuthResult.failure(authErrorMessage(e));
     }
   }
 
@@ -494,20 +505,6 @@ class AuthService {
   bool _isValidUsername(String username) {
     final usernameRegex = RegExp(r'^[a-zA-Z0-9_]+$');
     return usernameRegex.hasMatch(username.trim());
-  }
-
-  /// Convert exception to appropriate auth error
-  String _getAuthError(dynamic error) {
-    if (error is ValidationException) {
-      return error.message;
-    }
-    if (error is AuthException) {
-      return error.message;
-    }
-    if (error is NetworkException) {
-      return error.message;
-    }
-    return 'Có lỗi xảy ra khi xác thực. Vui lòng thử lại.';
   }
 
   /// Dispose resources
