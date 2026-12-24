@@ -109,7 +109,7 @@ class AvatarService:
             db.query(User)
             .filter(User.id == user.id)
             .populate_existing()
-            .with_for_update()
+            .with_for_update(key_share=True)
             .one()
         )
         if AvatarService.is_owned(user, avatar_id):

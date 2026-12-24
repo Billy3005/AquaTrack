@@ -343,7 +343,9 @@ def test_late_logged_at_counts_for_drunk_day_and_its_xp_cap(db, user, monkeypatc
         app.dependency_overrides.clear()
 
 
-def test_logged_at_rejects_naive_and_too_old_but_forgives_a_fast_clock(db, user, monkeypatch):
+def test_logged_at_rejects_naive_and_too_old_but_forgives_a_fast_clock(
+    db, user, monkeypatch
+):
     now_vn = datetime(2026, 5, 11, 9, 0, tzinfo=VN_TZ)
     _freeze_utc(monkeypatch, now_vn.astimezone(timezone.utc))
 
@@ -586,9 +588,7 @@ def test_startup_upgrades_a_database_from_before_this_release(tmp_path, monkeypa
         database.init_db()
 
         found = inspect(eng)
-        assert "client_log_id" in {
-            c["name"] for c in found.get_columns("intake_logs")
-        }
+        assert "client_log_id" in {c["name"] for c in found.get_columns("intake_logs")}
         assert "uq_intake_logs_user_client_log_id" in {
             i["name"] for i in found.get_indexes("intake_logs")
         }
@@ -607,6 +607,22 @@ def test_retry_repairs_a_day_the_first_attempt_left_unfinished(db, user):
 
         assert client.post("/api/v1/intake/", json=body).status_code == 201
         assert db.query(IntakeLog).count() == 1
+        assert db.query(DailySummary).one().total_effective_ml == 300
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_duplicate_summaries_from_older_versions_are_merged(db, user):
+    day = time_utils.user_today(user.timezone)
+    for _ in range(2):
+        db.add(DailySummary(user_id=user.id, date=day, daily_goal_ml=2000))
+    db.commit()
+
+    client = _client_for(db, user.id)
+    try:
+        assert (
+            client.post("/api/v1/intake/", json={"volume_ml": 300}).status_code == 201
+        )
         assert db.query(DailySummary).one().total_effective_ml == 300
     finally:
         app.dependency_overrides.clear()

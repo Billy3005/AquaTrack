@@ -1,3 +1,4 @@
+import logging
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -23,6 +24,8 @@ from app.schemas.user import UserCreate, UserLogin, UserResponse
 from app.services import password_reset_service
 from app.services.mailer import Mailer
 from app.services.social_auth_service import GoogleAuthError, GoogleAuthService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 security = HTTPBearer()
@@ -96,18 +99,9 @@ async def register_user(user_create: UserCreate, db: Session = Depends(get_db)):
     Register new user with real database integration and auto-login
     """
     try:
-        # Debug: Log registration data received
-        print("[DEBUG] REGISTRATION DEBUG:")
-        print(f"  [EMAIL] Email: {user_create.email}")
-        print(f"  [USER] Username: {user_create.username}")
-        print(f"  [NAME] Full Name: {user_create.full_name}")
-        print(f"  [GOAL] Daily Goal: {user_create.daily_goal_ml}")
-
         # Check if user already exists
-        print("[DEBUG] Checking existing user...")
         existing_user = user_crud.get_by_email(db, email=user_create.email)
         if existing_user:
-            print(f"[ERROR] User already exists: {user_create.email}")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Email already registered",
@@ -115,23 +109,17 @@ async def register_user(user_create: UserCreate, db: Session = Depends(get_db)):
 
         # Check username if provided
         if user_create.username:
-            print(f"[DEBUG] Checking username: {user_create.username}")
             existing_username = user_crud.get_by_username(
                 db, username=user_create.username
             )
             if existing_username:
-                print(f"[ERROR] Username already taken: {user_create.username}")
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Username already taken",
                 )
 
         # Create new user
-        print("[DEBUG] Creating new user...")
         user = user_crud.create(db, obj_in=user_create)
-        print(
-            f"✅ User created - ID: {user.id}, Username: {user.username}, Email: {user.email}"
-        )
 
         # Referral (ADR-0007): if an invite code was supplied, attach a pending
         # referral. A bad/self code is ignored — registration must still succeed.
@@ -147,14 +135,12 @@ async def register_user(user_create: UserCreate, db: Session = Depends(get_db)):
     except HTTPException:
         raise  # 400s must stay 400s, not be swallowed into a 500
     except Exception as e:
-        print(f"[ERROR] REGISTRATION ERROR: {str(e)}")
-        print(f"[ERROR] Exception type: {type(e).__name__}")
-        import traceback
-
-        print(f"[ERROR] Traceback: {traceback.format_exc()}")
+        # The text of a database error repeats the row that failed, so neither the
+        # log nor the reply may carry it.
+        logger.error("Registration failed: %s", type(e).__name__)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Registration failed: {str(e)}",
+            detail="Registration failed",
         )
 
 
@@ -166,10 +152,8 @@ async def login(request: UserLogin, db: Session = Depends(get_db)):
     email = request.email
     password = request.password
 
-    # Debug logging
     # Never log the password — Railway retains stdout, and the Admin Console
     # now shares this endpoint, so a leak here would expose staff credentials.
-    print(f"DEBUG: Login attempt - email: {email}")
 
     # Simple validation to avoid 500 errors
     if not email or not password:

@@ -15,6 +15,7 @@ from app.core.time_utils import (
 from app.crud.base import CRUDBase
 from app.models.daily_summary import DailySummary
 from app.models.intake_log import IntakeLog
+from app.models.user import User
 from app.schemas.intake_log import (
     HYDRATION_FACTORS,
     IntakeLogCreate,
@@ -309,6 +310,9 @@ def recompute_daily_summary(db: Session, user, target_day: date) -> DailySummary
     """Recompute and upsert ``DailySummary`` for ``target_day`` from live logs."""
     tz_name = user.timezone if user else None
     daily_goal = (user.daily_goal_ml if user else None) or 2000
+    # Drinks saved at the same moment take turns here. Otherwise each one finds
+    # no summary for the day and adds its own.
+    db.query(User.id).filter(User.id == user.id).with_for_update(key_share=True).one()
     stats = intake_log_crud.get_daily_stats(db, user.id, target_day, tz_name=tz_name)
 
     total_volume = stats["total_volume_ml"]
@@ -319,11 +323,15 @@ def recompute_daily_summary(db: Session, user, target_day: date) -> DailySummary
     progress_pct = (total_effective / daily_goal * 100.0) if daily_goal > 0 else 0.0
     goal_achieved = total_effective >= (daily_goal * 0.8)
 
-    summary = (
+    rows = (
         db.query(DailySummary)
         .filter(DailySummary.user_id == user.id, DailySummary.date == target_day)
-        .first()
+        .order_by(DailySummary.id)
+        .all()
     )
+    summary = rows[0] if rows else None
+    for duplicate in rows[1:]:  # left behind by versions without the lock
+        db.delete(duplicate)
     if summary:
         summary.daily_goal_ml = daily_goal
         summary.total_volume_ml = total_volume
