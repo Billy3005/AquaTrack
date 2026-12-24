@@ -61,16 +61,14 @@ def add_summary(db, uid, d, effective, goal=2000):
 
 
 def add_intake(db, uid, logged_at, effective=250):
-    """Insert one intake log. Production writes ``logged_at`` with
-    ``datetime.now()`` (server-local naive), so store the (tz-aware) ``logged_at``
-    converted to server-local naive — matching how the service reads it back."""
+    """Insert one intake log stored in UTC (matching ADR-0013)."""
     log = IntakeLog(
         user_id=uid,
         volume_ml=effective,
         liquid_type="water",
         hydration_factor=1.0,
         effective_volume_ml=effective,
-        logged_at=logged_at.astimezone().replace(tzinfo=None),
+        logged_at=logged_at.astimezone(timezone.utc),
     )
     db.add(log)
     db.commit()

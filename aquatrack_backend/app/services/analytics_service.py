@@ -6,10 +6,11 @@ Analyzes user patterns, behavior, and preferences for enhanced coaching
 import statistics
 from collections import Counter, defaultdict
 from datetime import date, timedelta
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from app.core.time_utils import local_date_of, local_hour_of, user_today
 from app.crud.intake_log import intake_log_crud
 from app.crud.user import user_crud
 from app.models.intake_log import IntakeLog
@@ -32,16 +33,21 @@ class AnalyticsService:
         """
         Generate comprehensive user analytics profile for AI coaching
         """
-        end_date = date.today()
-        start_date = end_date - timedelta(days=days)
-
         # Get user and logs data
         user = user_crud.get(db, id=user_id)
         if not user:
             return self._get_default_profile()
 
+        tz_name = user.timezone
+        end_date = user_today(tz_name)
+        start_date = end_date - timedelta(days=days)
+
         logs = intake_log_crud.get_by_user_date_range(
-            db, user_id=user_id, start_date=start_date, end_date=end_date
+            db,
+            user_id=user_id,
+            date_from=start_date,
+            date_to=end_date,
+            tz_name=tz_name,
         )
 
         if not logs:
@@ -49,37 +55,47 @@ class AnalyticsService:
 
         # Generate comprehensive profile
         profile = {
-            "user_segment": self._classify_user_segment(logs, days),
-            "hydration_patterns": self._analyze_hydration_patterns(logs),
-            "timing_preferences": self._analyze_timing_preferences(logs),
+            "user_segment": self._classify_user_segment(logs, days, tz_name),
+            "hydration_patterns": self._analyze_hydration_patterns(
+                logs, end_date, tz_name
+            ),
+            "timing_preferences": self._analyze_timing_preferences(logs, tz_name),
             "liquid_preferences": self._analyze_liquid_preferences(logs),
-            "consistency_metrics": self._analyze_consistency(logs, days),
+            "consistency_metrics": self._analyze_consistency(logs, days, tz_name),
             "goal_achievement": self._analyze_goal_achievement(
-                logs, user.daily_goal_ml
+                logs, user.daily_goal_ml, end_date, tz_name
             ),
-            "behavioral_insights": self._analyze_behavior(logs, days),
+            "behavioral_insights": self._analyze_behavior(logs, days, tz_name),
             "coaching_recommendations": self._generate_coaching_recommendations(
-                logs, user
+                logs, user, tz_name
             ),
-            "personalization_context": self._build_personalization_context(logs, user),
-            "risk_factors": self._identify_risk_factors(logs, user, days),
+            "personalization_context": self._build_personalization_context(
+                logs, user, end_date, tz_name
+            ),
+            "risk_factors": self._identify_risk_factors(
+                logs, user, days, end_date, tz_name
+            ),
         }
 
         return profile
 
-    def _classify_user_segment(self, logs: List[IntakeLog], days: int) -> Dict:
+    def _classify_user_segment(
+        self, logs: List[IntakeLog], days: int, tz_name: Optional[str] = None
+    ) -> Dict:
         """Classify user into behavioral segments"""
         total_logs = len(logs)
         avg_daily_logs = total_logs / days if days > 0 else 0
 
         # Calculate engagement metrics
-        days_with_logs = len(set(log.logged_at.date() for log in logs))
+        days_with_logs = len(set(local_date_of(log.logged_at, tz_name) for log in logs))
         engagement_rate = (days_with_logs / days) * 100 if days > 0 else 0
 
         # Daily volumes
         daily_volumes = defaultdict(int)
         for log in logs:
-            daily_volumes[log.logged_at.date()] += log.effective_volume_ml
+            daily_volumes[
+                local_date_of(log.logged_at, tz_name)
+            ] += log.effective_volume_ml
 
         avg_daily_volume = (
             statistics.mean(daily_volumes.values()) if daily_volumes else 0
@@ -105,15 +121,23 @@ class AnalyticsService:
             "active_days": days_with_logs,
         }
 
-    def _analyze_hydration_patterns(self, logs: List[IntakeLog]) -> Dict:
+    def _analyze_hydration_patterns(
+        self,
+        logs: List[IntakeLog],
+        today: Optional[date] = None,
+        tz_name: Optional[str] = None,
+    ) -> Dict:
         """Analyze hydration patterns and trends"""
         if not logs:
             return {}
+        today = today or user_today(tz_name)
 
         # Daily pattern analysis
         daily_volumes = defaultdict(int)
         for log in logs:
-            daily_volumes[log.logged_at.date()] += log.effective_volume_ml
+            daily_volumes[
+                local_date_of(log.logged_at, tz_name)
+            ] += log.effective_volume_ml
 
         volumes = list(daily_volumes.values())
 
@@ -131,13 +155,13 @@ class AnalyticsService:
         recent_logs = [
             log
             for log in logs
-            if log.logged_at.date() >= date.today() - timedelta(days=7)
+            if local_date_of(log.logged_at, tz_name) >= today - timedelta(days=7)
         ]
         previous_logs = [
             log
             for log in logs
-            if log.logged_at.date() < date.today() - timedelta(days=7)
-            and log.logged_at.date() >= date.today() - timedelta(days=14)
+            if local_date_of(log.logged_at, tz_name) < today - timedelta(days=7)
+            and local_date_of(log.logged_at, tz_name) >= today - timedelta(days=14)
         ]
 
         recent_avg = (
@@ -170,13 +194,15 @@ class AnalyticsService:
             ),
         }
 
-    def _analyze_timing_preferences(self, logs: List[IntakeLog]) -> Dict:
+    def _analyze_timing_preferences(
+        self, logs: List[IntakeLog], tz_name: Optional[str] = None
+    ) -> Dict:
         """Analyze when user prefers to drink water"""
         if not logs:
             return {}
 
         # Hourly distribution
-        hourly_count = Counter(log.logged_at.hour for log in logs)
+        hourly_count = Counter(local_hour_of(log.logged_at, tz_name) for log in logs)
 
         # Find peak hours
         if hourly_count:
@@ -238,19 +264,22 @@ class AnalyticsService:
             ),
         }
 
-    def _analyze_consistency(self, logs: List[IntakeLog], days: int) -> Dict:
+    def _analyze_consistency(
+        self, logs: List[IntakeLog], days: int, tz_name: Optional[str] = None
+    ) -> Dict:
         """Analyze user consistency patterns"""
         if not logs or days == 0:
             return {}
 
         # Daily logging consistency
-        dates_with_logs = set(log.logged_at.date() for log in logs)
+        dates_with_logs = set(local_date_of(log.logged_at, tz_name) for log in logs)
         consistency_rate = (len(dates_with_logs) / days) * 100
 
         # Weekly pattern consistency
         weekly_patterns = defaultdict(list)
         for log in logs:
-            week_start = log.logged_at.date() - timedelta(days=log.logged_at.weekday())
+            day = local_date_of(log.logged_at, tz_name)
+            week_start = day - timedelta(days=day.weekday())
             weekly_patterns[week_start].append(log.effective_volume_ml)
 
         weekly_consistency = 0
@@ -272,18 +301,27 @@ class AnalyticsService:
             "daily_consistency": round(consistency_rate, 1),
             "weekly_consistency": round(weekly_consistency, 1),
             "active_days": len(dates_with_logs),
-            "streak_potential": self._calculate_streak_potential(logs),
+            "streak_potential": self._calculate_streak_potential(logs, tz_name),
         }
 
-    def _analyze_goal_achievement(self, logs: List[IntakeLog], daily_goal: int) -> Dict:
+    def _analyze_goal_achievement(
+        self,
+        logs: List[IntakeLog],
+        daily_goal: int,
+        today: Optional[date] = None,
+        tz_name: Optional[str] = None,
+    ) -> Dict:
         """Analyze goal achievement patterns"""
         if not logs:
             return {}
+        today = today or user_today(tz_name)
 
         # Daily goal achievement
         daily_volumes = defaultdict(int)
         for log in logs:
-            daily_volumes[log.logged_at.date()] += log.effective_volume_ml
+            daily_volumes[
+                local_date_of(log.logged_at, tz_name)
+            ] += log.effective_volume_ml
 
         achievement_days = sum(
             1 for volume in daily_volumes.values() if volume >= daily_goal
@@ -295,15 +333,12 @@ class AnalyticsService:
 
         # Achievement trend (last week vs previous week)
         last_week_days = [
-            date
-            for date in daily_volumes.keys()
-            if date >= date.today() - timedelta(days=7)
+            d for d in daily_volumes.keys() if d >= today - timedelta(days=7)
         ]
         prev_week_days = [
-            date
-            for date in daily_volumes.keys()
-            if date >= date.today() - timedelta(days=14)
-            and date < date.today() - timedelta(days=7)
+            d
+            for d in daily_volumes.keys()
+            if d >= today - timedelta(days=14) and d < today - timedelta(days=7)
         ]
 
         last_week_achievement = sum(
@@ -337,7 +372,9 @@ class AnalyticsService:
             },
         }
 
-    def _analyze_behavior(self, logs: List[IntakeLog], days: int) -> Dict:
+    def _analyze_behavior(
+        self, logs: List[IntakeLog], days: int, tz_name: Optional[str] = None
+    ) -> Dict:
         """Analyze behavioral patterns"""
         if not logs:
             return {}
@@ -349,7 +386,7 @@ class AnalyticsService:
         # Frequency analysis
         daily_log_counts = defaultdict(int)
         for log in logs:
-            daily_log_counts[log.logged_at.date()] += 1
+            daily_log_counts[local_date_of(log.logged_at, tz_name)] += 1
 
         avg_logs_per_day = (
             statistics.mean(daily_log_counts.values()) if daily_log_counts else 0
@@ -371,7 +408,7 @@ class AnalyticsService:
         }
 
     def _generate_coaching_recommendations(
-        self, logs: List[IntakeLog], user: User
+        self, logs: List[IntakeLog], user: User, tz_name: Optional[str] = None
     ) -> List[Dict]:
         """Generate personalized coaching recommendations"""
         recommendations = []
@@ -381,8 +418,10 @@ class AnalyticsService:
         hourly_counts = Counter()
 
         for log in logs:
-            daily_volumes[log.logged_at.date()] += log.effective_volume_ml
-            hourly_counts[log.logged_at.hour] += 1
+            daily_volumes[
+                local_date_of(log.logged_at, tz_name)
+            ] += log.effective_volume_ml
+            hourly_counts[local_hour_of(log.logged_at, tz_name)] += 1
 
         # Volume-based recommendations
         volumes = list(daily_volumes.values())
@@ -414,7 +453,7 @@ class AnalyticsService:
                 )
 
         # Consistency-based recommendations
-        active_days = len(set(log.logged_at.date() for log in logs))
+        active_days = len(set(local_date_of(log.logged_at, tz_name) for log in logs))
         if active_days < 21:  # Less than 21 days in last 30
             recommendations.append(
                 {
@@ -427,24 +466,35 @@ class AnalyticsService:
 
         return recommendations
 
-    def _build_personalization_context(self, logs: List[IntakeLog], user: User) -> Dict:
+    def _build_personalization_context(
+        self,
+        logs: List[IntakeLog],
+        user: User,
+        today: Optional[date] = None,
+        tz_name: Optional[str] = None,
+    ) -> Dict:
         """Build context for AI personalization"""
         if not logs:
             return {}
+        today = today or user_today(tz_name)
 
         # Recent performance
         recent_logs = [
             log
             for log in logs
-            if log.logged_at.date() >= date.today() - timedelta(days=7)
+            if local_date_of(log.logged_at, tz_name) >= today - timedelta(days=7)
         ]
         recent_volume = sum(log.effective_volume_ml for log in recent_logs)
-        recent_days = len(set(log.logged_at.date() for log in recent_logs))
+        recent_days = len(
+            set(local_date_of(log.logged_at, tz_name) for log in recent_logs)
+        )
         recent_avg = recent_volume / recent_days if recent_days > 0 else 0
 
         # Behavioral indicators
-        preferred_times = self._get_preferred_drinking_times(logs)
-        motivation_indicators = self._assess_motivation_level(logs, user)
+        preferred_times = self._get_preferred_drinking_times(logs, tz_name)
+        motivation_indicators = self._assess_motivation_level(
+            logs, user, today, tz_name
+        )
 
         return {
             "recent_performance": {
@@ -454,17 +504,25 @@ class AnalyticsService:
             },
             "preferred_times": preferred_times,
             "motivation_indicators": motivation_indicators,
-            "coaching_style_preference": self._determine_coaching_style(logs, user),
+            "coaching_style_preference": self._determine_coaching_style(
+                logs, user, tz_name
+            ),
         }
 
     def _identify_risk_factors(
-        self, logs: List[IntakeLog], user: User, days: int
+        self,
+        logs: List[IntakeLog],
+        user: User,
+        days: int,
+        today: Optional[date] = None,
+        tz_name: Optional[str] = None,
     ) -> List[Dict]:
         """Identify potential risk factors for goal achievement"""
         risks = []
+        today = today or user_today(tz_name)
 
         # Low engagement risk
-        active_days = len(set(log.logged_at.date() for log in logs))
+        active_days = len(set(local_date_of(log.logged_at, tz_name) for log in logs))
         if active_days < days * 0.5:
             risks.append(
                 {
@@ -479,13 +537,13 @@ class AnalyticsService:
         recent_logs = [
             log
             for log in logs
-            if log.logged_at.date() >= date.today() - timedelta(days=7)
+            if local_date_of(log.logged_at, tz_name) >= today - timedelta(days=7)
         ]
         older_logs = [
             log
             for log in logs
-            if log.logged_at.date() < date.today() - timedelta(days=7)
-            and log.logged_at.date() >= date.today() - timedelta(days=14)
+            if local_date_of(log.logged_at, tz_name) < today - timedelta(days=7)
+            and local_date_of(log.logged_at, tz_name) >= today - timedelta(days=14)
         ]
 
         if recent_logs and older_logs:
@@ -572,13 +630,15 @@ class AnalyticsService:
         consistency = max(0, 100 - (coefficient_of_variation * 100))
         return round(consistency, 1)
 
-    def _calculate_streak_potential(self, logs: List[IntakeLog]) -> int:
+    def _calculate_streak_potential(
+        self, logs: List[IntakeLog], tz_name: Optional[str] = None
+    ) -> int:
         """Calculate potential streak days based on recent activity"""
         if not logs:
             return 0
 
         # Sort logs by date
-        dates = sorted(set(log.logged_at.date() for log in logs))
+        dates = sorted(set(local_date_of(log.logged_at, tz_name) for log in logs))
         current_streak = 0
         max_streak = 0
 
@@ -594,30 +654,42 @@ class AnalyticsService:
 
         return max_streak
 
-    def _get_preferred_drinking_times(self, logs: List[IntakeLog]) -> List[int]:
+    def _get_preferred_drinking_times(
+        self, logs: List[IntakeLog], tz_name: Optional[str] = None
+    ) -> List[int]:
         """Get user's preferred drinking times"""
-        hourly_counts = Counter(log.logged_at.hour for log in logs)
+        hourly_counts = Counter(local_hour_of(log.logged_at, tz_name) for log in logs)
         if not hourly_counts:
             return []
 
         # Return top 3 preferred hours
         return [hour for hour, count in hourly_counts.most_common(3)]
 
-    def _assess_motivation_level(self, logs: List[IntakeLog], user: User) -> Dict:
+    def _assess_motivation_level(
+        self,
+        logs: List[IntakeLog],
+        user: User,
+        today: Optional[date] = None,
+        tz_name: Optional[str] = None,
+    ) -> Dict:
         """Assess user's motivation level indicators"""
         if not logs:
             return {"level": "unknown"}
+        today = today or user_today(tz_name)
 
         # Recent activity trend
         recent_days = 7
         recent_logs = [
             log
             for log in logs
-            if log.logged_at.date() >= date.today() - timedelta(days=recent_days)
+            if local_date_of(log.logged_at, tz_name)
+            >= today - timedelta(days=recent_days)
         ]
 
         activity_score = (
-            len(set(log.logged_at.date() for log in recent_logs)) / recent_days * 100
+            len(set(local_date_of(log.logged_at, tz_name) for log in recent_logs))
+            / recent_days
+            * 100
         )
 
         if activity_score >= 80:
@@ -633,7 +705,9 @@ class AnalyticsService:
             "recent_engagement": len(recent_logs),
         }
 
-    def _determine_coaching_style(self, logs: List[IntakeLog], user: User) -> str:
+    def _determine_coaching_style(
+        self, logs: List[IntakeLog], user: User, tz_name: Optional[str] = None
+    ) -> str:
         """Determine preferred coaching style based on user behavior"""
         if not logs:
             return "encouraging"
@@ -643,7 +717,9 @@ class AnalyticsService:
 
         daily_volumes = defaultdict(int)
         for log in logs:
-            daily_volumes[log.logged_at.date()] += log.effective_volume_ml
+            daily_volumes[
+                local_date_of(log.logged_at, tz_name)
+            ] += log.effective_volume_ml
 
         volumes = list(daily_volumes.values())
         if not volumes:

@@ -21,6 +21,8 @@ class IntakeRepository {
     String? location,
     String? moodBefore,
     String source = 'manual',
+    String? clientLogId,
+    DateTime? loggedAt,
   }) async {
     AppLogger.info(_tag, 'Creating intake log: ${volumeMl}ml of $liquidType');
 
@@ -32,6 +34,8 @@ class IntakeRepository {
         location: location,
         moodBefore: moodBefore,
         source: source,
+        clientLogId: clientLogId,
+        loggedAt: loggedAt != null ? formatIso8601WithOffset(loggedAt) : null,
       );
 
       final response = await _apiService.post<dynamic>(

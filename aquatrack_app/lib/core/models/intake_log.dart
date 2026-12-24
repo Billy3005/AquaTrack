@@ -1,7 +1,36 @@
+/// Formats [dateTime] as an ISO-8601 timestamp with an explicit local timezone
+/// offset (e.g. `2026-05-11T14:30:00+07:00`), as required by the backend for
+/// `POST /intake/` offline-queued `logged_at` values.
+String formatIso8601WithOffset(DateTime dateTime) {
+  final local = dateTime.isUtc ? dateTime.toLocal() : dateTime;
+  final offset = local.timeZoneOffset;
+  final sign = offset.isNegative ? '-' : '+';
+  final absMinutes = offset.inMinutes.abs();
+  final offHours = (absMinutes ~/ 60).toString().padLeft(2, '0');
+  final offMins = (absMinutes % 60).toString().padLeft(2, '0');
+  final y = local.year.toString().padLeft(4, '0');
+  final m = local.month.toString().padLeft(2, '0');
+  final d = local.day.toString().padLeft(2, '0');
+  final hh = local.hour.toString().padLeft(2, '0');
+  final mm = local.minute.toString().padLeft(2, '0');
+  final ss = local.second.toString().padLeft(2, '0');
+  return '$y-$m-${d}T$hh:$mm:$ss$sign$offHours:$offMins';
+}
+
+/// Returns the local calendar date key `YYYY-MM-DD` for [dateTime].
+String formatLocalDateKey(DateTime dateTime) {
+  final local = dateTime.isUtc ? dateTime.toLocal() : dateTime;
+  final y = local.year.toString().padLeft(4, '0');
+  final m = local.month.toString().padLeft(2, '0');
+  final d = local.day.toString().padLeft(2, '0');
+  return '$y-$m-$d';
+}
+
 /// Intake log model for water logging
 class IntakeLog {
   final String id;
   final String userId;
+  final String? clientLogId;
   final int volumeMl;
   final String liquidType;
   final double hydrationFactor;
@@ -22,6 +51,7 @@ class IntakeLog {
   const IntakeLog({
     required this.id,
     required this.userId,
+    this.clientLogId,
     required this.volumeMl,
     required this.liquidType,
     required this.hydrationFactor,
@@ -45,6 +75,7 @@ class IntakeLog {
     return IntakeLog(
       id: json['id'] as String,
       userId: json['user_id'] as String,
+      clientLogId: json['client_log_id'] as String?,
       volumeMl: json['volume_ml'] as int,
       liquidType: json['liquid_type'] as String,
       hydrationFactor: (json['hydration_factor'] as num).toDouble(),
@@ -71,6 +102,7 @@ class IntakeLog {
     return {
       'id': id,
       'user_id': userId,
+      if (clientLogId != null) 'client_log_id': clientLogId,
       'volume_ml': volumeMl,
       'liquid_type': liquidType,
       'hydration_factor': hydrationFactor,
@@ -135,6 +167,7 @@ class IntakeLog {
   IntakeLog copyWith({
     String? id,
     String? userId,
+    String? clientLogId,
     int? volumeMl,
     String? liquidType,
     double? hydrationFactor,
@@ -155,6 +188,7 @@ class IntakeLog {
     return IntakeLog(
       id: id ?? this.id,
       userId: userId ?? this.userId,
+      clientLogId: clientLogId ?? this.clientLogId,
       volumeMl: volumeMl ?? this.volumeMl,
       liquidType: liquidType ?? this.liquidType,
       hydrationFactor: hydrationFactor ?? this.hydrationFactor,
@@ -195,6 +229,8 @@ class IntakeLogCreateRequest {
   final String? location;
   final String? moodBefore;
   final String source;
+  final String? clientLogId;
+  final String? loggedAt;
 
   const IntakeLogCreateRequest({
     required this.volumeMl,
@@ -203,6 +239,8 @@ class IntakeLogCreateRequest {
     this.location,
     this.moodBefore,
     required this.source,
+    this.clientLogId,
+    this.loggedAt,
   });
 
   Map<String, dynamic> toJson() {
@@ -213,6 +251,8 @@ class IntakeLogCreateRequest {
       if (location != null) 'location': location,
       if (moodBefore != null) 'mood_before': moodBefore,
       'source': source,
+      if (clientLogId != null) 'client_log_id': clientLogId,
+      if (loggedAt != null) 'logged_at': loggedAt,
     };
   }
 }

@@ -9,6 +9,7 @@ import '../../core/providers/user_stats_provider.dart';
 import '../../core/providers/weather_provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../core/theme/app_text_styles.dart';
 import '../../shared/models/daily_summary.dart';
 import '../../shared/widgets/ui/ui.dart';
 import '../level/providers/level_provider.dart';
@@ -81,17 +82,9 @@ class _HomeScreenRedesignState extends ConsumerState<HomeScreenRedesign>
     setState(() {
       _activeQuickAmount = amount;
       _logRippleTrigger++;
-      _showXpGain = true;
     });
 
     HapticFeedback.lightImpact();
-
-    _xpHideTimer?.cancel();
-    _xpHideTimer = Timer(const Duration(milliseconds: 1400), () {
-      if (mounted) {
-        setState(() => _showXpGain = false);
-      }
-    });
 
     try {
       await ref.read(homeNotifierProvider.notifier).quickLog(amount);
@@ -99,9 +92,25 @@ class _HomeScreenRedesignState extends ConsumerState<HomeScreenRedesign>
       if (mounted) {
         AppSnackBar.showError(
           context,
-          'Không thể ghi $amount ml lúc này. Kiểm tra mạng rồi thử lại.',
+          'Không thể ghi $amount ml lúc này. Vui lòng thử lại.',
         );
       }
+    }
+  }
+
+  void _celebrateConfirmedXp(ConfirmedXpEvent event) {
+    if (event.xpEarned <= 0 || !mounted) return;
+
+    if (event.xpEarned == 20) {
+      setState(() => _showXpGain = true);
+      _xpHideTimer?.cancel();
+      _xpHideTimer = Timer(const Duration(milliseconds: 1400), () {
+        if (mounted) {
+          setState(() => _showXpGain = false);
+        }
+      });
+    } else {
+      AppSnackBar.showSuccess(context, '+${event.xpEarned} XP');
     }
   }
 
@@ -110,13 +119,25 @@ class _HomeScreenRedesignState extends ConsumerState<HomeScreenRedesign>
     await ref.read(homeNotifierProvider.notifier).retryPendingLog(localId);
   }
 
+  Future<void> _handleDeleteRefusedLog(String localId) async {
+    HapticFeedback.lightImpact();
+    await ref.read(homeNotifierProvider.notifier).deleteRefusedLog(localId);
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen<ConfirmedXpEvent?>(lastConfirmedXpEventProvider, (prev, next) {
+      if (next != null && next.sequence != prev?.sequence) {
+        _celebrateConfirmedXp(next);
+      }
+    });
+
     final homeSummaryAsync = ref.watch(homeNotifierProvider);
     final levelState = ref.watch(levelNotifierProvider).valueOrNull;
     final userStats = ref.watch(userStatsProvider).valueOrNull;
     final todayLogsAsync = ref.watch(todayIntakeLogsProvider);
     final weather = ref.watch(homeWeatherProvider).valueOrNull;
+    final isOffline = ref.watch(homeIsOfflineProvider);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -149,6 +170,7 @@ class _HomeScreenRedesignState extends ConsumerState<HomeScreenRedesign>
           todayLogsAsync: todayLogsAsync,
           weatherTempC: weather?.temperatureCelsius,
           weatherLocation: weather?.locationName,
+          isOffline: isOffline,
         ),
       ),
     );
@@ -162,6 +184,7 @@ class _HomeScreenRedesignState extends ConsumerState<HomeScreenRedesign>
     required AsyncValue<List<TodayLogEntry>> todayLogsAsync,
     required double? weatherTempC,
     required String? weatherLocation,
+    required bool isOffline,
   }) {
     final now = (widget.nowProvider ?? DateTime.now)();
     final currentMl = summary.totalEffectiveMl;
@@ -237,6 +260,11 @@ class _HomeScreenRedesignState extends ConsumerState<HomeScreenRedesign>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (isOffline) ...[
+                    _OfflineNoticeBanner(onRetry: _refreshHome),
+                    const SizedBox(height: AppSpacing.md),
+                  ],
+
                   // Quick log + Smart Scan in thumb reach
                   QuickLogBar(
                     activeAmount: _activeQuickAmount,
@@ -254,15 +282,58 @@ class _HomeScreenRedesignState extends ConsumerState<HomeScreenRedesign>
                   ),
                   const SizedBox(height: AppSpacing.xl),
 
-                  // Today's drinks (with unsaved / retry state)
+                  // Today's drinks (with waiting / retry / refused-delete states)
                   TodayDrinksSection(
                     logsAsync: todayLogsAsync,
                     confirmedTotalMl: currentMl,
-                    onRetryLoad: () => ref.invalidate(todayIntakeLogsProvider),
+                    onRetryLoad: _refreshHome,
                     onRetryPendingLog: _handleRetryPendingLog,
+                    onDeleteRefusedLog: _handleDeleteRefusedLog,
                   ),
                 ],
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OfflineNoticeBanner extends StatelessWidget {
+  final VoidCallback onRetry;
+
+  const _OfflineNoticeBanner({required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      child: AppSurface(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.cloud_off_rounded,
+              size: 18,
+              color: AppColors.textSecondary,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                'Đang ngoại tuyến — hiển thị dữ liệu đã lưu, đồ uống mới sẽ tự đồng bộ khi có mạng.',
+                style: AppTextStyles.labelSmall.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            TextButton(
+              onPressed: onRetry,
+              child: const Text('Thử lại'),
             ),
           ],
         ),

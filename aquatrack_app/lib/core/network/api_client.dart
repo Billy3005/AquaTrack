@@ -237,8 +237,8 @@ class ApiClientImpl implements ApiClient {
 
   Future<String?> _doRefresh() async {
     final refreshToken = await _tokenStorage.getRefreshToken();
-    if (refreshToken == null) {
-      // No way to recover — clear any stale token so requests stop retrying.
+    if (refreshToken == null || refreshToken.isEmpty) {
+      // No refresh token available to recover — clear any stale access token.
       await _tokenStorage.clearTokens();
       return null;
     }
@@ -250,20 +250,37 @@ class ApiClientImpl implements ApiClient {
         'refresh_token': refreshToken,
       });
 
-      if (response.statusCode == 200) {
-        final newToken = response.data['access_token'] as String?;
-        if (newToken != null) {
-          setAuthToken(newToken);
+      final status = response.statusCode ?? 0;
+      if (status == 200 && response.data is Map) {
+        final data = response.data as Map;
+        final newToken = data['access_token'] as String?;
+        final newRefreshToken = data['refresh_token'] as String?;
+        if (newToken != null && newToken.isNotEmpty) {
+          await _tokenStorage.saveAccessToken(newToken);
+          if (newRefreshToken != null && newRefreshToken.isNotEmpty) {
+            await _tokenStorage.saveRefreshToken(newRefreshToken);
+          }
           return newToken;
         }
+        return null;
       }
-    } catch (_) {
-      // fall through to clear below
-    }
 
-    // Refresh failed → clear tokens so the app stops retrying and routes to login.
-    await _tokenStorage.clearTokens();
-    return null;
+      // Only clear tokens when the server explicitly rejects the refresh token.
+      if (status == 401 || status == 403) {
+        await _tokenStorage.clearTokens();
+      }
+      return null;
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 401 || status == 403) {
+        await _tokenStorage.clearTokens();
+      }
+      // On network errors, timeouts, or 5xx, keep the stored session tokens so
+      // transient connectivity issues never cause a surprise logout.
+      return null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Handle successful responses

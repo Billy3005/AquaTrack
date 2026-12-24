@@ -4,6 +4,11 @@ from typing import List, Optional
 from sqlalchemy import and_, desc, func
 from sqlalchemy.orm import Session
 
+from app.core.time_utils import (
+    local_date_of,
+    user_today,
+    utc_bounds_for_local_range,
+)
 from app.crud.base import CRUDBase
 from app.models.friend import Friend
 from app.models.intake_log import IntakeLog
@@ -14,9 +19,9 @@ from app.models.user import User
 class CRUDLeaderboard(CRUDBase[LeaderboardEntry, dict, dict]):
     """CRUD operations for LeaderboardEntry model"""
 
-    def get_current_week_start(self) -> date:
-        """Get Monday of current week"""
-        today = date.today()
+    def get_current_week_start(self, tz_name: Optional[str] = None) -> date:
+        """Get Monday of current week in the user's timezone"""
+        today = user_today(tz_name)
         return today - timedelta(days=today.weekday())
 
     def calculate_user_week_stats(
@@ -25,9 +30,11 @@ class CRUDLeaderboard(CRUDBase[LeaderboardEntry, dict, dict]):
         """Calculate user's hydration stats for a specific week"""
         week_end = week_start + timedelta(days=6)
 
-        # Get user's daily goal
+        # Get user's daily goal and timezone
         user = db.query(User).filter(User.id == user_id).first()
         daily_goal = user.daily_goal_ml if user else 2000
+        tz_name = user.timezone if user else None
+        start_utc, end_utc = utc_bounds_for_local_range(week_start, week_end, tz_name)
 
         # Get intake logs for the week
         intake_logs = (
@@ -35,8 +42,8 @@ class CRUDLeaderboard(CRUDBase[LeaderboardEntry, dict, dict]):
             .filter(
                 and_(
                     IntakeLog.user_id == user_id,
-                    func.date(IntakeLog.created_at) >= week_start,
-                    func.date(IntakeLog.created_at) <= week_end,
+                    IntakeLog.logged_at >= start_utc,
+                    IntakeLog.logged_at < end_utc,
                 )
             )
             .all()
@@ -47,7 +54,7 @@ class CRUDLeaderboard(CRUDBase[LeaderboardEntry, dict, dict]):
         total_volume = 0
 
         for log in intake_logs:
-            day = log.created_at.date()
+            day = local_date_of(log.logged_at, tz_name)
             if day not in daily_totals:
                 daily_totals[day] = 0
             daily_totals[day] += log.volume_ml
@@ -63,7 +70,7 @@ class CRUDLeaderboard(CRUDBase[LeaderboardEntry, dict, dict]):
         average_daily_ml = total_volume // days_with_data
 
         # Calculate current streak (simplified - could be more sophisticated)
-        current_date = date.today()
+        current_date = user_today(tz_name)
         streak_days = 0
         for i in range(7):
             check_date = current_date - timedelta(days=i)

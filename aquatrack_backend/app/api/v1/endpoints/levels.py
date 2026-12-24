@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.leveling import calculate_level_from_xp, calculate_xp_for_level
 from app.core.security import get_current_user_id
+from app.core.time_utils import user_today, utc_bounds_for_local_date
 from app.crud.user import user_crud
 from app.models.intake_log import IntakeLog
 from app.services import achievement_service
@@ -202,14 +203,17 @@ async def get_leaderboard(
     """
     Get leaderboard based on XP
     """
-    # Calculate date range
-    today = date.today()
+    # Calculate date range in acting user's timezone
+    acting_user = user_crud.get(db, id=current_user_id)
+    tz_name = acting_user.timezone if acting_user else None
+    today = user_today(tz_name)
     if period == "week":
         start_date = today - timedelta(days=7)
     elif period == "month":
         start_date = today - timedelta(days=30)
     else:  # all_time
         start_date = date(2020, 1, 1)
+    start_utc, _ = utc_bounds_for_local_date(start_date, tz_name)
 
     # Get top users by XP in period
     if period == "all_time":
@@ -237,7 +241,7 @@ async def get_leaderboard(
             .filter(
                 and_(
                     IntakeLog.user_id.isnot(None),
-                    func.date(IntakeLog.logged_at) >= start_date,
+                    IntakeLog.logged_at >= start_utc,
                 )
             )
             .group_by(IntakeLog.user_id)
@@ -283,7 +287,7 @@ async def get_leaderboard(
                 and_(
                     IntakeLog.user_id == current_user_id,
                     (
-                        func.date(IntakeLog.logged_at) >= start_date
+                        IntakeLog.logged_at >= start_utc
                         if period != "all_time"
                         else True
                     ),
@@ -310,7 +314,7 @@ async def get_leaderboard(
                 .filter(
                     and_(
                         IntakeLog.user_id != current_user_id,
-                        func.date(IntakeLog.logged_at) >= start_date,
+                        IntakeLog.logged_at >= start_utc,
                     )
                 )
                 .having(
@@ -405,14 +409,16 @@ async def get_level_stats(
     claimed_count = sum(1 for a in achievements if a["claimed"])
     total_count = len(achievements)
 
-    # XP breakdown
-    last_week = date.today() - timedelta(days=7)
+    # XP breakdown (user's local timezone)
+    tz_name = user.timezone if user else None
+    last_week = user_today(tz_name) - timedelta(days=7)
+    last_week_utc, _ = utc_bounds_for_local_date(last_week, tz_name)
     week_xp = (
         db.query(func.sum(IntakeLog.xp_earned + IntakeLog.bonus_xp))
         .filter(
             and_(
                 IntakeLog.user_id == current_user_id,
-                func.date(IntakeLog.logged_at) >= last_week,
+                IntakeLog.logged_at >= last_week_utc,
             )
         )
         .scalar()

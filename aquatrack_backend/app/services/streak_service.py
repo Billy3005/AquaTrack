@@ -6,9 +6,10 @@ Calculates consecutive days where user achieved their daily hydration goal.
 
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import and_, func, update
+from sqlalchemy import and_, update
 from sqlalchemy.orm import Session
 
+from app.core.time_utils import user_today
 from app.crud.user import user_crud
 from app.models.daily_summary import DailySummary
 from app.models.user import User
@@ -119,7 +120,9 @@ class StreakService:
 
         achieved = set(StreakService._achieved_dates(db, user))
         frozen = StreakService._parse_frozen(user.frozen_dates)
-        return StreakService._resolve_streak(achieved, date.today(), frozen)
+        return StreakService._resolve_streak(
+            achieved, user_today(user.timezone), frozen
+        )
 
     @staticmethod
     def _live_entering(day: date, achieved: set, frozen: set) -> bool:
@@ -154,7 +157,7 @@ class StreakService:
             return False  # nothing to protect yet
 
         frozen = StreakService._parse_frozen(user.frozen_dates)
-        today = date.today()
+        today = user_today(user.timezone)
         purchased = user.freeze_purchased_on
         if purchased is None:
             # Legacy rows (pre freeze_purchased_on): the purchase date is
@@ -214,7 +217,7 @@ class StreakService:
                 streak_freeze_owned=True,
                 # Bounds which missed days this Freeze may cover: it protects
                 # from tonight onward, never gaps that predate the purchase.
-                freeze_purchased_on=date.today(),
+                freeze_purchased_on=user_today(user.timezone),
             )
         )
         db.commit()
@@ -311,14 +314,14 @@ class StreakService:
         # Get current streak (fresh calculation)
         current_streak = StreakService.calculate_current_streak(db, user_id)
 
-        # Check if goal achieved today
-        today = date.today()
+        # Check if goal achieved today (in user's timezone)
+        today = user_today(user.timezone)
         today_summary = (
             db.query(DailySummary)
             .filter(
                 and_(
                     DailySummary.user_id == user_id,
-                    func.date(DailySummary.date) == today,
+                    DailySummary.date == today,
                 )
             )
             .first()
