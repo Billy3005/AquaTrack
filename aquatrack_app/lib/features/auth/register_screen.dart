@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/providers/session.dart';
-import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_text_styles.dart';
-import '../../core/utils/logger.dart';
+import '../../core/theme/app_spacing.dart';
+import '../../shared/widgets/ui/ui.dart';
 import 'auth.dart';
+import 'domain/auth_input.dart';
 import 'widgets/auth_widgets.dart';
 
-/// Register screen: email/password + Google Sign-In (ADR 0006 — with Google,
+/// Register screen: email/password + Google Sign-In (ADR 0006: with Google,
 /// sign-up and sign-in are the same find-or-create door).
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
@@ -20,246 +21,169 @@ class RegisterScreen extends ConsumerStatefulWidget {
 
 class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final _confirmController = TextEditingController();
-  final _referralController = TextEditingController();
+  final _name = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _referral = TextEditingController();
 
+  bool _submitted = false;
+  bool _showReferral = false;
   bool _isLoading = false;
   bool _isGoogleLoading = false;
-  bool _obscurePassword = true;
-  String? _errorMessage;
+  String? _error;
+
+  bool get _busy => _isLoading || _isGoogleLoading;
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _emailController.dispose();
-    _passwordController.dispose();
-    _confirmController.dispose();
-    _referralController.dispose();
+    _name.dispose();
+    _email.dispose();
+    _password.dispose();
+    _referral.dispose();
     super.dispose();
   }
 
-  void _handleAuthSuccess() {
-    final authState = ref.read(authStateProvider);
-    AppLogger.info('Register', 'Signed in: ${authState.currentUser?.email}');
-
-    resetUserSession(ref);
-
-    if (!mounted) return;
-    if (authState.needsOnboarding) {
-      context.go('/onboarding');
-    } else {
-      context.go('/');
-    }
-  }
-
   Future<void> _register() async {
+    if (_busy) return;
+    setState(() => _submitted = true);
     if (!_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
 
     setState(() {
       _isLoading = true;
-      _errorMessage = null;
+      _error = null;
     });
-
-    try {
-      final email = _emailController.text.trim();
-      final fullName = _nameController.text.trim();
-
-      final referralCode = _referralController.text.trim().toUpperCase();
-      final authNotifier = ref.read(authStateProvider.notifier);
-      await authNotifier.register(
-        email: email,
-        password: _passwordController.text,
-        // Username from the email prefix; the display name lives in fullName.
-        username: email.split('@').first,
-        fullName: fullName.isEmpty ? null : fullName,
-        referralCode: referralCode.isEmpty ? null : referralCode,
-      );
-
-      final authState = ref.read(authStateProvider);
-      if (authState.isAuthenticated && authState.currentUser != null) {
-        _handleAuthSuccess();
-      } else {
-        setState(() {
-          _errorMessage = authState.error ?? 'Đăng ký thất bại';
-        });
-      }
-    } catch (e) {
-      setState(() {
-        _errorMessage = 'Có lỗi xảy ra, vui lòng thử lại';
-      });
-      AppLogger.error('Register', 'Registration failed', e);
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
+    final email = _email.text.trim();
+    final referral = _referral.text.trim().toUpperCase();
+    await ref.read(authStateProvider.notifier).register(
+          email: email,
+          password: _password.text,
+          // The display name lives in fullName.
+          username: usernameFromEmail(email),
+          fullName: _name.text.trim(),
+          referralCode: referral.isEmpty ? null : referral,
+        );
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+    _finish();
   }
 
   Future<void> _signUpWithGoogle() async {
     setState(() {
       _isGoogleLoading = true;
-      _errorMessage = null;
+      _error = null;
     });
-
-    try {
-      await ref.read(authStateProvider.notifier).loginWithGoogle();
-
-      final authState = ref.read(authStateProvider);
-      if (authState.isAuthenticated && authState.currentUser != null) {
-        _handleAuthSuccess();
-      } else if (authState.hasError) {
-        setState(() => _errorMessage = authState.error);
-      }
-    } catch (e) {
-      setState(() {
-        _errorMessage = 'Không thể đăng ký với Google';
-      });
-      AppLogger.error('Register', 'Google sign-up failed', e);
-    } finally {
-      if (mounted) setState(() => _isGoogleLoading = false);
-    }
+    await ref.read(authStateProvider.notifier).loginWithGoogle();
+    if (!mounted) return;
+    setState(() => _isGoogleLoading = false);
+    _finish();
   }
+
+  /// Not signed in and no error means the Google picker was closed: stay quiet.
+  void _finish() {
+    final auth = ref.read(authStateProvider);
+    if (!auth.isAuthenticated || auth.currentUser == null) {
+      setState(() => _error = auth.error);
+      return;
+    }
+    TextInput.finishAutofillContext();
+    resetUserSession(ref);
+    context.go(auth.needsOnboarding ? '/onboarding' : '/');
+  }
+
+  void _backToLogin() =>
+      context.canPop() ? context.pop() : context.go('/login');
 
   @override
   Widget build(BuildContext context) {
-    final busy = _isLoading || _isGoogleLoading;
-
     return AuthScaffold(
-      hero: const AuthHero(
-        title: 'Tạo một cuộc đời nhiều nước',
-        subtitle: 'Vài giây thôi — đồng hành cùng bạn mỗi ngụm',
-        showBack: true,
-        dropPercent: 50,
-        dropSize: 92,
+      hero: AuthHero(
+        title: 'Tạo tài khoản',
+        subtitle: 'Để lưu lượng nước bạn uống và không mất khi đổi máy.',
+        onBack: _backToLogin,
       ),
       children: [
+        AuthErrorBanner(message: _error),
         Form(
           key: _formKey,
+          autovalidateMode: _submitted
+              ? AutovalidateMode.onUserInteraction
+              : AutovalidateMode.disabled,
           child: AutofillGroup(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                AuthErrorBanner(message: _errorMessage),
                 AuthTextField(
-                  label: 'Tên hiển thị',
-                  controller: _nameController,
-                  placeholder: 'Minh Nguyễn',
-                  icon: Icons.person_outline,
+                  label: 'Tên của bạn',
+                  controller: _name,
+                  placeholder: 'Minh',
+                  helper: 'Bạn bè sẽ thấy tên này.',
+                  textCapitalization: TextCapitalization.words,
                   autofillHints: const [AutofillHints.name],
-                  validator: (value) {
-                    final name = value?.trim() ?? '';
-                    if (name.isEmpty) return 'Vui lòng nhập tên hiển thị';
-                    if (name.length < 2) return 'Tên phải có ít nhất 2 ký tự';
-                    return null;
-                  },
-                ),
-                AuthTextField(
-                  label: 'Email',
-                  controller: _emailController,
-                  placeholder: 'ban@vidu.com',
-                  icon: Icons.email_outlined,
-                  keyboardType: TextInputType.emailAddress,
-                  autofillHints: const [AutofillHints.email],
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Vui lòng nhập email';
-                    }
-                    if (!RegExp(r'^[^@]+@[^@]+\.[^@]+')
-                        .hasMatch(value.trim())) {
-                      return 'Email không hợp lệ';
-                    }
-                    return null;
-                  },
-                ),
-                AuthTextField(
-                  label: 'Mật khẩu',
-                  controller: _passwordController,
-                  placeholder: 'Ít nhất 8 ký tự',
-                  icon: Icons.lock_outlined,
-                  obscureText: _obscurePassword,
-                  autofillHints: const [AutofillHints.newPassword],
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Vui lòng nhập mật khẩu';
-                    }
-                    if (value.length < 8) {
-                      return 'Mật khẩu phải có ít nhất 8 ký tự';
-                    }
-                    return null;
-                  },
-                  suffix: IconButton(
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility
-                          : Icons.visibility_off,
-                      color: AppColors.textMuted,
-                      size: 20,
-                    ),
-                    onPressed: () => setState(() {
-                      _obscurePassword = !_obscurePassword;
-                    }),
-                  ),
-                ),
-                AuthTextField(
-                  label: 'Nhập lại mật khẩu',
-                  controller: _confirmController,
-                  placeholder: 'Lặp lại để chắc chắn',
-                  icon: Icons.lock_outlined,
-                  obscureText: true,
-                  textInputAction: TextInputAction.next,
-                  validator: (value) => value != _passwordController.text
-                      ? 'Mật khẩu nhập lại không khớp'
+                  validator: (value) => (value?.trim() ?? '').length < 2
+                      ? 'Nhập tên có ít nhất 2 ký tự'
                       : null,
                 ),
                 AuthTextField(
-                  label: 'Mã giới thiệu (tuỳ chọn)',
-                  controller: _referralController,
-                  placeholder: 'VD: AQUA-X7K2P9',
-                  icon: Icons.card_giftcard_outlined,
-                  textInputAction: TextInputAction.done,
-                  onFieldSubmitted: (_) => busy ? null : _register(),
+                  label: 'Email',
+                  controller: _email,
+                  placeholder: 'ten@gmail.com',
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [
+                    AutofillHints.newUsername,
+                    AutofillHints.email,
+                  ],
+                  validator: validateEmail,
                 ),
-                const SizedBox(height: 8),
-                AuthPrimaryButton(
-                  label: 'Tạo tài khoản',
-                  loading: _isLoading,
-                  onPressed: busy ? null : _register,
+                AuthPasswordField(
+                  label: 'Mật khẩu',
+                  controller: _password,
+                  helper: 'Ít nhất 8 ký tự. Chạm hình con mắt để xem lại.',
+                  autofillHints: const [AutofillHints.newPassword],
+                  textInputAction: _showReferral
+                      ? TextInputAction.next
+                      : TextInputAction.done,
+                  onSubmitted: _showReferral ? null : _register,
+                  validator: validateNewPassword,
                 ),
+                if (_showReferral)
+                  AuthTextField(
+                    label: 'Mã giới thiệu',
+                    controller: _referral,
+                    placeholder: 'AQUA-X7K2P9',
+                    autofocus: true,
+                    textCapitalization: TextCapitalization.characters,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: _register,
+                  )
+                else
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: AppButton.text(
+                      label: 'Tôi có mã giới thiệu',
+                      onPressed: () => setState(() => _showReferral = true),
+                    ),
+                  ),
               ],
             ),
           ),
         ),
+        const SizedBox(height: AppSpacing.xs),
+        AppButton.primary(
+          label: 'Tạo tài khoản',
+          expand: true,
+          isLoading: _isLoading,
+          onPressed: _busy ? null : _register,
+        ),
         const AuthOrDivider(),
         GoogleSignInButton(
           loading: _isGoogleLoading,
-          onPressed: busy ? null : _signUpWithGoogle,
+          onPressed: _busy ? null : _signUpWithGoogle,
         ),
-        const SizedBox(height: 22),
-        _buildLoginLink(),
-      ],
-    );
-  }
-
-  Widget _buildLoginLink() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Text(
-          'Đã có tài khoản? ',
-          style: AppTextStyles.bodySmall.copyWith(
-            color: AppColors.textSecondary,
-          ),
-        ),
-        GestureDetector(
-          onTap: () => context.pop(),
-          child: Text(
-            'Đăng nhập',
-            style: AppTextStyles.bodySmall.copyWith(
-              color: AppColors.cyanLight,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+        AuthSwitchLink(
+          question: 'Đã có tài khoản?',
+          action: 'Đăng nhập',
+          onPressed: _busy ? null : _backToLogin,
         ),
       ],
     );

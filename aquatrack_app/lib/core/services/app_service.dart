@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:hive_flutter/hive_flutter.dart';
 import '../config/app_config.dart';
 import '../network/api_client.dart';
@@ -15,8 +17,9 @@ class AppService {
   AppService._internal();
 
   // Service dependencies
-  late final ApiClient _apiService;
-  late final AuthService _authService;
+  // Not final: a failed start can be retried.
+  late ApiClient _apiService;
+  late AuthService _authService;
 
   bool _isInitialized = false;
 
@@ -37,16 +40,9 @@ class AppService {
       await _initializeAuthService();
       await _initializeApiService();
 
-      // Test API connection
-      final isConnected = await _testApiConnection();
-      if (isConnected) {
-        AppLogger.info(_tag, 'API connection successful');
-      } else {
-        AppLogger.warning(
-          _tag,
-          'API connection failed - app will work offline',
-        );
-      }
+      // Diagnostic only. main() awaits this method before the first frame, so
+      // waiting here showed a blank screen for up to 15 s without a network.
+      unawaited(_logApiConnection());
 
       _isInitialized = true;
       AppLogger.info(_tag, 'App services initialized successfully');
@@ -84,6 +80,14 @@ class AppService {
     await _apiService.initialize();
 
     AppLogger.debug(_tag, 'ApiClient initialized');
+  }
+
+  Future<void> _logApiConnection() async {
+    if (await _testApiConnection()) {
+      AppLogger.info(_tag, 'API connection successful');
+    } else {
+      AppLogger.warning(_tag, 'API unreachable - app will work offline');
+    }
   }
 
   /// Test API connection
