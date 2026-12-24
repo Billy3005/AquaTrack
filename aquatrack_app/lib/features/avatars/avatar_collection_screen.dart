@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
@@ -11,7 +12,9 @@ import '../../shared/widgets/coin_badge.dart';
 import '../../shared/widgets/ui/ui.dart';
 import '../profile/providers/profile_provider.dart';
 import 'data/avatar_catalog.dart';
+import 'providers/frames_provider.dart';
 import 'widgets/aqua_avatar.dart';
+import 'widgets/framed_avatar.dart';
 
 /// Plain Vietnamese unlock instruction shown on locked avatar tiles and sheets.
 String formatAvatarUnlockHint(AquaAvatarSpec spec) {
@@ -146,6 +149,7 @@ class AvatarCollectionScreen extends ConsumerWidget {
         const SizedBox(height: AppSpacing.md),
         _EquippedSummarySurface(
           equipped: equipped,
+          frameId: ref.watch(wornFrameIdProvider),
           ownedCount: ownedCount,
           total: catalog.length,
         ),
@@ -158,14 +162,6 @@ class AvatarCollectionScreen extends ConsumerWidget {
             catalog: catalog,
             stateOf: stateOf,
           ),
-        const SizedBox(height: AppSpacing.sm),
-        Text(
-          'Giao diện và khung ảnh đại diện đang được phát triển và sẽ sớm ra mắt.',
-          style: AppTextStyles.labelSmall.copyWith(
-            color: AppColors.textSecondary,
-          ),
-          softWrap: true,
-        ),
       ],
     );
   }
@@ -210,11 +206,13 @@ class AvatarCollectionScreen extends ConsumerWidget {
 
 class _EquippedSummarySurface extends StatelessWidget {
   final AquaAvatarSpec equipped;
+  final String? frameId;
   final int ownedCount;
   final int total;
 
   const _EquippedSummarySurface({
     required this.equipped,
+    required this.frameId,
     required this.ownedCount,
     required this.total,
   });
@@ -232,8 +230,8 @@ class _EquippedSummarySurface extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              AvatarBubble(spec: equipped, size: 72),
-              const SizedBox(width: AppSpacing.md),
+              FramedAvatar(spec: equipped, frameId: frameId, size: 72),
+              const SizedBox(width: AppSpacing.lg),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -278,13 +276,19 @@ class _EquippedSummarySurface extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: AppSpacing.lg),
           AppLevelBar.progress(
             label: 'Tiến độ bộ sưu tập',
             progressText: '$ownedCount / $total đã mở',
             progress: progress,
             fillColor: AppColors.xpPurple,
             crestColor: AppColors.xpPurpleLight,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          AppButton.secondary(
+            label: 'Chọn khung ảnh trong Cửa hàng',
+            expand: true,
+            onPressed: () => context.push('/shop'),
           ),
         ],
       ),

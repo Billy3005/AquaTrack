@@ -15,7 +15,9 @@ import '../../shared/widgets/coin_badge.dart';
 import '../../shared/widgets/ui/ui.dart';
 import '../avatars/avatar_collection_screen.dart';
 import '../avatars/data/avatar_catalog.dart';
+import '../avatars/providers/frames_provider.dart';
 import '../avatars/widgets/aqua_avatar.dart';
+import '../avatars/widgets/framed_avatar.dart';
 import '../home/widgets/water_formula_info_sheet.dart';
 import '../level/providers/level_provider.dart';
 import '../reminders/data/reminder_slot.dart';
@@ -280,8 +282,12 @@ class _ProfileScreenRedesignState extends ConsumerState<ProfileScreenRedesign> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              AvatarBubble(spec: spec, size: 68),
-              const SizedBox(width: AppSpacing.md),
+              FramedAvatar(
+                spec: spec,
+                frameId: ref.watch(wornFrameIdProvider),
+                size: 68,
+              ),
+              const SizedBox(width: AppSpacing.lg),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

@@ -13,6 +13,7 @@ class Friend with _$Friend {
     required String username,
     @JsonKey(name: 'display_name') required String displayName,
     @JsonKey(name: 'avatar_url') String? avatarUrl,
+    @JsonKey(name: 'frame_id') String? frameId,
     @JsonKey(name: 'hydration_level') required double hydrationLevel,
     @JsonKey(name: 'daily_progress') required double dailyProgress,
     @JsonKey(name: 'current_streak') required int currentStreak,
@@ -122,6 +123,7 @@ class WeeklyLeaderboardEntry with _$WeeklyLeaderboardEntry {
     required String username,
     @JsonKey(name: 'display_name') required String displayName,
     @JsonKey(name: 'avatar_url') String? avatarUrl,
+    @JsonKey(name: 'frame_id') String? frameId,
     @JsonKey(name: 'weekly_score') required double weeklyScore,
     @JsonKey(name: 'hydration_percentage') required double hydrationPercentage,
     @JsonKey(name: 'daily_goal_achieved') required int dailyGoalAchieved,
@@ -142,6 +144,7 @@ class InteractionEntry with _$InteractionEntry {
     required String username,
     @JsonKey(name: 'display_name') required String displayName,
     @JsonKey(name: 'avatar_url') String? avatarUrl,
+    @JsonKey(name: 'frame_id') String? frameId,
     @JsonKey(name: 'interaction_count') required int interactionCount,
     required int rank,
   }) = _InteractionEntry;

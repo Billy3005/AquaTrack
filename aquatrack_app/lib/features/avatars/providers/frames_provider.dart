@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/di/app_providers.dart';
 import '../../../core/network/api_client.dart';
 import '../../auth/presentation/providers/auth_providers.dart';
+import '../../profile/providers/profile_provider.dart';
 import '../data/frame_catalog.dart';
 import '../widgets/avatar_frame.dart';
 
@@ -23,6 +24,9 @@ class FrameOffer {
 class FrameShop {
   final List<FrameOffer> offers;
   final AvatarFrameStyle? worn;
+
+  /// Balance when this was loaded. Screens show the profile's, which also
+  /// follows coins earned or spent elsewhere.
   final int coins;
 
   const FrameShop({
@@ -80,8 +84,12 @@ class FramesNotifier extends AsyncNotifier<FrameShop> {
   }
 
   /// Buys a frame; throws so the caller can say what went wrong.
-  Future<FrameShop> buy(AvatarFrameStyle frame) =>
-      _change((api) => api.post('/shop/frames/${frame.id}/purchase'));
+  Future<FrameShop> buy(AvatarFrameStyle frame) async {
+    final shop =
+        await _change((api) => api.post('/shop/frames/${frame.id}/purchase'));
+    ref.read(profileNotifierProvider.notifier).applyCoinBalance(shop.coins);
+    return shop;
+  }
 
   /// Puts an owned frame on, or takes the current one off with null.
   Future<FrameShop> wear(AvatarFrameStyle? frame) => _change(

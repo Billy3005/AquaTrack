@@ -5,10 +5,9 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/ui/ui.dart';
-import '../../avatars/widgets/aqua_avatar.dart';
 import '../models/friend_model.dart';
 import '../providers/friends_provider.dart';
-import 'friends_leaderboard_section.dart';
+import 'friend_avatar.dart';
 
 /// Friends list section with status filters, sorting bottom sheet, per-friend
 /// hydration progress, nudge/gift/unfriend actions, and 8-item collapse.
@@ -479,8 +478,9 @@ class _FriendAvatar extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        AvatarBubble(
-          spec: resolveFriendAvatarSpec(friend.avatarUrl),
+        FriendAvatar(
+          avatarUrl: friend.avatarUrl,
+          frameId: friend.frameId,
           size: 46,
         ),
         if (friend.isOnline)

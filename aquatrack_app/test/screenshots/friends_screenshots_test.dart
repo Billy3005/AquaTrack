@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:aquatrack_app/core/theme/app_theme.dart';
+import 'package:aquatrack_app/features/avatars/widgets/avatar_frame.dart';
 import 'package:aquatrack_app/features/friends/friends_screen_redesign.dart';
 import 'package:aquatrack_app/features/friends/models/suggested_friend.dart';
 import 'package:aquatrack_app/features/friends/providers/friends_provider.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../features/friends/friends_screen_test.dart';
 import 'screenshot_helpers.dart';
+import '../helpers/frames_stub.dart';
 
 class _ScreenshotFriendsNotifier extends FriendsNotifier {
   final Future<FriendsState> Function() loader;
@@ -55,6 +57,7 @@ Widget _wrap({
       friendsNotifierProvider.overrideWith(
         () => _ScreenshotFriendsNotifier(loader),
       ),
+      framesOverride(worn: AvatarFrameStyle.koi),
       profileNotifierProvider.overrideWith(
         () => _ScreenshotProfileNotifier(coins),
       ),

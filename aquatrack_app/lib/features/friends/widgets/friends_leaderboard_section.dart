@@ -5,18 +5,8 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/number_format.dart';
 import '../../../shared/widgets/ui/ui.dart';
-import '../../avatars/data/avatar_catalog.dart';
-import '../../avatars/widgets/aqua_avatar.dart';
 import '../models/friend_model.dart';
-
-/// Resolves a backend `/avatars/<id>` URL to a catalog [AquaAvatarSpec].
-AquaAvatarSpec resolveFriendAvatarSpec(String? avatarUrl) {
-  const prefix = '/avatars/';
-  final id = (avatarUrl != null && avatarUrl.startsWith(prefix))
-      ? avatarUrl.substring(prefix.length)
-      : null;
-  return avatarSpecOrDefault(id);
-}
+import 'friend_avatar.dart';
 
 /// Weekly leaderboard section where the current user's own row is always
 /// visible, with an optional toggle to view the interaction ranking
@@ -28,6 +18,7 @@ class FriendsLeaderboardSection extends StatefulWidget {
   final String? currentUserId;
   final String? currentUserName;
   final String? currentUserAvatarUrl;
+  final String? currentUserFrameId;
   final int friendCount;
 
   const FriendsLeaderboardSection({
@@ -38,6 +29,7 @@ class FriendsLeaderboardSection extends StatefulWidget {
     this.currentUserId,
     this.currentUserName,
     this.currentUserAvatarUrl,
+    this.currentUserFrameId,
     required this.friendCount,
   });
 
@@ -116,18 +108,21 @@ class _FriendsLeaderboardSectionState extends State<FriendsLeaderboardSection> {
               _WeeklyRow(
                 entry: topEntries[i],
                 isMe: topEntries[i].userId == widget.currentUserId,
+                myFrameId: widget.currentUserFrameId,
                 showDivider: i < topEntries.length - 1 || !myInTop,
               ),
           if (pinnedMe != null)
             _WeeklyRow(
               entry: pinnedMe,
               isMe: true,
+              myFrameId: widget.currentUserFrameId,
               showDivider: false,
             )
           else if (!myInTop)
             _MyFallbackRow(
               displayName: widget.currentUserName ?? 'Bạn',
               avatarUrl: widget.currentUserAvatarUrl,
+              frameId: widget.currentUserFrameId,
               myRank: widget.socialStats.myRank,
               myWeeklyScore: widget.socialStats.myWeeklyScore,
             ),
@@ -152,9 +147,9 @@ class _FriendsLeaderboardSectionState extends State<FriendsLeaderboardSection> {
                 children: [
                   _RankBadge(rank: top[i].rank),
                   const SizedBox(width: AppSpacing.sm),
-                  AvatarBubble(
-                    spec: resolveFriendAvatarSpec(top[i].avatarUrl),
-                    size: 40,
+                  FriendAvatar(
+                    avatarUrl: top[i].avatarUrl,
+                    frameId: top[i].frameId,
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
@@ -192,11 +187,15 @@ class _FriendsLeaderboardSectionState extends State<FriendsLeaderboardSection> {
 class _WeeklyRow extends StatelessWidget {
   final WeeklyLeaderboardEntry entry;
   final bool isMe;
+
+  /// The signed-in user's frame right now; [entry] may predate a change.
+  final String? myFrameId;
   final bool showDivider;
 
   const _WeeklyRow({
     required this.entry,
     required this.isMe,
+    required this.myFrameId,
     required this.showDivider,
   });
 
@@ -221,9 +220,9 @@ class _WeeklyRow extends StatelessWidget {
             children: [
               _RankBadge(rank: entry.rank, highlight: isMe),
               const SizedBox(width: AppSpacing.sm),
-              AvatarBubble(
-                spec: resolveFriendAvatarSpec(entry.avatarUrl),
-                size: 40,
+              FriendAvatar(
+                avatarUrl: entry.avatarUrl,
+                frameId: isMe ? myFrameId : entry.frameId,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
@@ -284,12 +283,14 @@ class _WeeklyRow extends StatelessWidget {
 class _MyFallbackRow extends StatelessWidget {
   final String displayName;
   final String? avatarUrl;
+  final String? frameId;
   final int? myRank;
   final double? myWeeklyScore;
 
   const _MyFallbackRow({
     required this.displayName,
     required this.avatarUrl,
+    required this.frameId,
     required this.myRank,
     required this.myWeeklyScore,
   });
@@ -321,10 +322,7 @@ class _MyFallbackRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
-          AvatarBubble(
-            spec: resolveFriendAvatarSpec(avatarUrl),
-            size: 40,
-          ),
+          FriendAvatar(avatarUrl: avatarUrl, frameId: frameId),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(

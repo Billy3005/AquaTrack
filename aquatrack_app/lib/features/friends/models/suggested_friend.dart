@@ -6,6 +6,7 @@ class SuggestedFriend {
   final String username;
   final String displayName;
   final String? avatarUrl;
+  final String? frameId;
   final int currentStreak;
   final int mutualFriends;
 
@@ -14,6 +15,7 @@ class SuggestedFriend {
     required this.username,
     required this.displayName,
     this.avatarUrl,
+    this.frameId,
     this.currentStreak = 0,
     this.mutualFriends = 0,
   });
@@ -25,6 +27,7 @@ class SuggestedFriend {
       displayName:
           json['display_name'] as String? ?? json['username'] as String? ?? '',
       avatarUrl: json['avatar_url'] as String?,
+      frameId: json['frame_id'] as String?,
       currentStreak: (json['current_streak'] as num?)?.toInt() ?? 0,
       mutualFriends: (json['mutual_friends'] as num?)?.toInt() ?? 0,
     );

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/number_format.dart';
 import '../../../shared/utils/friendly_error.dart';
 import '../../../shared/widgets/ui/ui.dart';
 import '../../avatars/data/avatar_catalog.dart';
@@ -12,16 +13,14 @@ import '../../avatars/data/frame_catalog.dart';
 import '../../avatars/providers/frames_provider.dart';
 import '../../avatars/widgets/avatar_frame.dart';
 import '../../avatars/widgets/framed_avatar.dart';
+import '../../profile/providers/profile_provider.dart';
 
 /// Avatar frames in the Shop. Each one is shown on the user's own avatar, and
 /// opens a larger preview where it can be bought, put on or taken off.
 class ShopFramesSection extends ConsumerWidget {
   final AquaAvatarSpec avatar;
 
-  /// Called after coins were spent, so the balance on the page can refresh.
-  final VoidCallback? onCoinsSpent;
-
-  const ShopFramesSection({super.key, required this.avatar, this.onCoinsSpent});
+  const ShopFramesSection({super.key, required this.avatar});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -52,11 +51,7 @@ class ShopFramesSection extends ConsumerWidget {
                   context: context,
                   isScrollControlled: true,
                   backgroundColor: Colors.transparent,
-                  builder: (_) => _FrameSheet(
-                    frame: frame,
-                    avatar: avatar,
-                    onCoinsSpent: onCoinsSpent,
-                  ),
+                  builder: (_) => _FrameSheet(frame: frame, avatar: avatar),
                 ),
               ),
             ),
@@ -149,13 +144,8 @@ class _FrameGrid extends StatelessWidget {
 class _FrameSheet extends ConsumerStatefulWidget {
   final AvatarFrameStyle frame;
   final AquaAvatarSpec avatar;
-  final VoidCallback? onCoinsSpent;
 
-  const _FrameSheet({
-    required this.frame,
-    required this.avatar,
-    this.onCoinsSpent,
-  });
+  const _FrameSheet({required this.frame, required this.avatar});
 
   @override
   ConsumerState<_FrameSheet> createState() => _FrameSheetState();
@@ -170,7 +160,6 @@ class _FrameSheetState extends ConsumerState<_FrameSheet> {
   Future<void> _run(
     Future<FrameShop> Function(FramesNotifier frames) action, {
     required String failure,
-    bool spendsCoins = false,
     bool close = false,
   }) async {
     if (_busy) return;
@@ -181,7 +170,6 @@ class _FrameSheetState extends ConsumerState<_FrameSheet> {
     try {
       await action(ref.read(framesProvider.notifier));
       HapticFeedback.lightImpact();
-      if (spendsCoins) widget.onCoinsSpent?.call();
       if (close && mounted) Navigator.of(context).pop();
     } catch (error) {
       if (mounted) {
@@ -262,14 +250,15 @@ class _FrameSheetState extends ConsumerState<_FrameSheet> {
         ),
       );
     }
-    final missing = offer.price - shop.coins;
+    final coins = ref.watch(profileNotifierProvider.select((p) => p.coins));
+    final missing = offer.price - coins;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
           missing > 0
-              ? 'Còn thiếu $missing xu. Làm nhiệm vụ để kiếm thêm.'
-              : 'Bạn đang có ${shop.coins} xu.',
+              ? 'Còn thiếu ${formatThousands(missing)} xu. Làm nhiệm vụ để kiếm thêm.'
+              : 'Bạn đang có ${formatThousands(coins)} xu.',
           style: AppTextStyles.bodyMedium,
           textAlign: TextAlign.center,
         ),
@@ -283,7 +272,6 @@ class _FrameSheetState extends ConsumerState<_FrameSheet> {
               : () => _run(
                     (frames) => frames.buy(offer.frame),
                     failure: 'Chưa mua được khung này. Thử lại nhé.',
-                    spendsCoins: true,
                   ),
         ),
       ],

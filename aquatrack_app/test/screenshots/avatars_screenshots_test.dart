@@ -2,6 +2,7 @@
 library;
 
 import 'package:aquatrack_app/core/theme/app_theme.dart';
+import 'package:aquatrack_app/features/avatars/widgets/avatar_frame.dart';
 import 'package:aquatrack_app/features/avatars/avatar_collection_screen.dart';
 import 'package:aquatrack_app/features/profile/providers/profile_provider.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'screenshot_helpers.dart';
+import '../helpers/frames_stub.dart';
 
 class _ScreenshotAvatarProfileNotifier extends ProfileNotifier {
   final ProfileState initial;
@@ -24,6 +26,7 @@ Widget _wrap({
 }) {
   return ProviderScope(
     overrides: [
+      framesOverride(worn: AvatarFrameStyle.ice),
       profileNotifierProvider.overrideWith(
         () => _ScreenshotAvatarProfileNotifier(profile),
       ),

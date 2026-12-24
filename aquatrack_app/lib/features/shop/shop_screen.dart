@@ -14,9 +14,10 @@ import '../avatars/data/avatar_catalog.dart';
 import '../avatars/widgets/aqua_avatar.dart';
 import '../profile/providers/profile_provider.dart';
 import 'providers/shop_providers.dart';
+import 'widgets/shop_frames_section.dart';
 
-/// Cửa hàng — coin storefront (ADR 0004) selling Streak Freeze and
-/// coin-purchasable avatars in the "Mực nước" design language.
+/// Cửa hàng — coin storefront selling Streak Freeze (ADR 0004), avatar frames
+/// (ADR 0014) and coin-purchasable avatars in the "Mực nước" design language.
 ///
 /// Loading and error states are driven directly by [profileNotifierProvider]
 /// (`isLoaded` / `loadFailed`) and [streakFreezeStatusProvider] so unknown
@@ -189,6 +190,8 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
         const SizedBox(height: AppSpacing.sm),
         _buildFreezeSection(freezeAsync, profile.coins),
         const SizedBox(height: AppSpacing.xl),
+        ShopFramesSection(avatar: avatarSpecOrDefault(profile.selectedAvatar)),
+        const SizedBox(height: AppSpacing.xl),
         const AppSectionHeader(title: 'Ảnh đại diện'),
         const SizedBox(height: AppSpacing.xxs),
         const Text(
@@ -199,14 +202,6 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
         const SizedBox(height: AppSpacing.md),
         for (final tier in kTierOrder)
           ..._buildTierSection(tier, profile.coins, stateOf),
-        const SizedBox(height: AppSpacing.lg),
-        Text(
-          'Giao diện và khung ảnh đại diện đang được phát triển và sẽ sớm ra mắt.',
-          style: AppTextStyles.labelSmall.copyWith(
-            color: AppColors.textSecondary,
-          ),
-          softWrap: true,
-        ),
       ],
     );
   }

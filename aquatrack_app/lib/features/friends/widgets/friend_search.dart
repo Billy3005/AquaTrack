@@ -9,10 +9,9 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/utils/friendly_error.dart';
 import '../../../shared/widgets/ui/ui.dart';
-import '../../avatars/data/avatar_catalog.dart';
-import '../../avatars/widgets/aqua_avatar.dart';
 import '../models/friend_model.dart';
 import '../providers/friends_provider.dart';
+import 'friend_avatar.dart';
 
 /// Full-screen friend search with debounced queries, double-tap protection on
 /// sending requests, and accessible contrast on cyan and error surfaces.
@@ -201,8 +200,9 @@ class _FriendSearchState extends ConsumerState<FriendSearch> {
         children: [
           Row(
             children: [
-              AvatarBubble(
-                spec: _resolveAvatarSpec(user.avatarUrl),
+              FriendAvatar(
+                avatarUrl: user.avatarUrl,
+                frameId: user.frameId,
                 size: 44,
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -245,14 +245,6 @@ class _FriendSearchState extends ConsumerState<FriendSearch> {
         ],
       ),
     );
-  }
-
-  AquaAvatarSpec _resolveAvatarSpec(String? avatarUrl) {
-    const prefix = '/avatars/';
-    final id = (avatarUrl != null && avatarUrl.startsWith(prefix))
-        ? avatarUrl.substring(prefix.length)
-        : null;
-    return avatarSpecOrDefault(id);
   }
 
   void _onSearchChanged() {
@@ -320,7 +312,7 @@ class _FriendSearchState extends ConsumerState<FriendSearch> {
 
     try {
       final notifier = ref.read(friendsNotifierProvider.notifier);
-      final success = await notifier.sendFriendRequest(user.username);
+      final success = await notifier.sendFriendRequest(user.id);
       if (!mounted) return;
       setState(() {
         _sendingIds.remove(user.id);

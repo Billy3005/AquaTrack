@@ -8,6 +8,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../shared/utils/friendly_error.dart';
 import '../../shared/widgets/coin_badge.dart';
 import '../../shared/widgets/ui/ui.dart';
+import '../avatars/providers/frames_provider.dart';
 import '../profile/providers/profile_provider.dart';
 import 'models/friend_model.dart';
 import 'models/suggested_friend.dart';
@@ -245,7 +246,7 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
     try {
       await ref
           .read(socialServiceProvider)
-          .sendFriendRequest(suggestion.username, null);
+          .sendFriendRequest(suggestion.id, null);
       if (!mounted) return;
       setState(() {
         _sendingSuggestionIds.remove(suggestion.id);
@@ -288,6 +289,7 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
         : (profile.selectedAvatar.isNotEmpty
             ? '/avatars/${profile.selectedAvatar}'
             : null);
+    final myFrameId = ref.watch(wornFrameIdProvider);
     final now = (widget.nowProvider ?? DateTime.now)();
 
     return Scaffold(
@@ -359,6 +361,7 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
                       currentUserId: currentUser?.id,
                       currentUserName: currentUserName,
                       currentUserAvatarUrl: currentUserAvatarUrl,
+                      currentUserFrameId: myFrameId,
                       friendCount: friendsState.friends.length,
                     ),
                     const SizedBox(height: AppSpacing.xl),

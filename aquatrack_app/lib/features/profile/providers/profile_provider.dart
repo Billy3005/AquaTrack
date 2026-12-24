@@ -571,6 +571,9 @@ class ProfileNotifier extends _$ProfileNotifier {
     }
   }
 
+  /// Shows the balance another feature just got back from the server.
+  void applyCoinBalance(int coins) => state = state.copyWith(coins: coins);
+
   /// Buy a one-time Streak Freeze (ADR 0004). Backend deducts coins and returns
   /// the new balance, which we apply locally. Throws on failure (already owned
   /// or insufficient coins) so the caller can surface the message.

@@ -5,11 +5,10 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../shared/widgets/ui/ui.dart';
-import '../../avatars/widgets/aqua_avatar.dart';
 import '../models/friend_model.dart';
 import '../models/suggested_friend.dart';
 import '../providers/suggestions_provider.dart';
-import 'friends_leaderboard_section.dart';
+import 'friend_avatar.dart';
 
 /// Requests and people-you-may-know section.
 ///
@@ -145,8 +144,9 @@ class _PendingRequestRow extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  AvatarBubble(
-                    spec: resolveFriendAvatarSpec(request.fromUser.avatarUrl),
+                  FriendAvatar(
+                    avatarUrl: request.fromUser.avatarUrl,
+                    frameId: request.fromUser.frameId,
                     size: 44,
                   ),
                   const SizedBox(width: AppSpacing.sm),
@@ -232,9 +232,9 @@ class _SuggestionRow extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  AvatarBubble(
-                    spec: resolveFriendAvatarSpec(suggestion.avatarUrl),
-                    size: 40,
+                  FriendAvatar(
+                    avatarUrl: suggestion.avatarUrl,
+                    frameId: suggestion.frameId,
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(

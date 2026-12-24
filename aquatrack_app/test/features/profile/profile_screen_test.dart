@@ -2,6 +2,7 @@ import 'package:aquatrack_app/core/di/app_providers.dart';
 import 'package:aquatrack_app/core/network/api_client.dart';
 import 'package:aquatrack_app/core/theme/app_theme.dart';
 import 'package:aquatrack_app/features/level/providers/level_provider.dart';
+import 'package:aquatrack_app/features/avatars/widgets/avatar_frame.dart';
 import 'package:aquatrack_app/features/profile/profile_screen_redesign.dart';
 import 'package:aquatrack_app/features/profile/providers/profile_provider.dart';
 import 'package:aquatrack_app/features/reminders/data/reminder_slot.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/responsive_layout_helper.dart';
+import '../../helpers/frames_stub.dart';
 
 /// Real JSON payload matching `UserResponse` from `GET /users/profile`.
 Map<String, dynamic> buildRealProfileJson({
@@ -205,6 +207,7 @@ Widget _buildProfileHarness({
   return ProviderScope(
     overrides: [
       levelNotifierProvider.overrideWith(() => _StubLevelNotifier(level)),
+      framesOverride(),
       profileNotifierProvider.overrideWith(() => profileNotifier),
       reminderProvider.overrideWith(
         () =>
@@ -271,6 +274,7 @@ void main() {
       ProviderScope(
         overrides: [
           apiClientProvider.overrideWithValue(api),
+          framesOverride(worn: AvatarFrameStyle.koi),
           levelNotifierProvider.overrideWith(
             () => _StubLevelNotifier(
               const LevelState(
@@ -294,6 +298,10 @@ void main() {
 
     // Real data rendered
     expect(find.text('Nguyễn Minh'), findsOneWidget);
+    expect(
+      tester.widget<AvatarFrame>(find.byType(AvatarFrame)).frame,
+      AvatarFrameStyle.koi,
+    );
     expect(find.text('2.350'), findsOneWidget);
     expect(find.text('Xem cách tính'), findsOneWidget);
     expect(find.text('Thông tin cơ thể'), findsOneWidget);

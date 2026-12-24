@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:aquatrack_app/core/theme/app_theme.dart';
 import 'package:aquatrack_app/features/auth/domain/entities/user.dart';
+import 'package:aquatrack_app/features/avatars/widgets/avatar_frame.dart';
 import 'package:aquatrack_app/features/friends/friends_screen_redesign.dart';
 import 'package:aquatrack_app/features/friends/models/friend_model.dart';
 import 'package:aquatrack_app/features/friends/models/suggested_friend.dart';
@@ -15,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/responsive_layout_helper.dart';
+import '../../helpers/frames_stub.dart';
 
 class _StubFriendsNotifier extends FriendsNotifier {
   final Future<FriendsState> Function() loader;
@@ -60,7 +62,7 @@ class _StubFriendsNotifier extends FriendsNotifier {
   Future<List<Friend>> searchFriends(String query) async => const [];
 
   @override
-  Future<bool> sendFriendRequest(String username, {String? message}) async =>
+  Future<bool> sendFriendRequest(String userId, {String? message}) async =>
       true;
 }
 
@@ -78,9 +80,16 @@ class _StubProfileNotifier extends ProfileNotifier {
 
 class _FakeSocialService implements SocialService {
   int reminderCalls = 0;
+  final List<String> requestedIds = [];
   Future<bool> Function(String friendId)? onReminder;
 
   _FakeSocialService({this.onReminder});
+
+  @override
+  Future<bool> sendFriendRequest(String userId, String? message) async {
+    requestedIds.add(userId);
+    return true;
+  }
 
   @override
   Future<bool> sendHydrationReminder(String friendId) async {
@@ -100,7 +109,7 @@ User buildSampleCurrentUser() => const User(
       email: 'minh@example.com',
       username: 'minh_nguyen',
       fullName: 'Nguyễn Minh',
-      avatarId: 'water_drop',
+      avatarId: 'giot_nuoc',
     );
 
 FriendsState buildSampleFriendsState({
@@ -116,7 +125,8 @@ FriendsState buildSampleFriendsState({
       id: 'f1',
       username: 'linh_tran',
       displayName: 'Trần Ngọc Linh',
-      avatarUrl: '/avatars/coral_spirit',
+      avatarUrl: '/avatars/thuy_linh',
+      frameId: 'coral',
       hydrationLevel: 0.35,
       dailyProgress: 0.35,
       currentStreak: 14,
@@ -128,7 +138,8 @@ FriendsState buildSampleFriendsState({
       id: 'f2',
       username: 'khoa_le',
       displayName: 'Lê Đăng Khoa',
-      avatarUrl: '/avatars/cloud_drop',
+      avatarUrl: '/avatars/dong_chay',
+      frameId: 'bubbles',
       hydrationLevel: 0.85,
       dailyProgress: 0.85,
       currentStreak: 9,
@@ -140,7 +151,7 @@ FriendsState buildSampleFriendsState({
       id: 'f3',
       username: 'ha_pham',
       displayName: 'Phạm Thu Hà',
-      avatarUrl: '/avatars/lotus_drop',
+      avatarUrl: '/avatars/thuy_ba',
       hydrationLevel: 0.60,
       dailyProgress: 0.60,
       currentStreak: 4,
@@ -175,7 +186,8 @@ FriendsState buildSampleFriendsState({
       userId: 'f2',
       username: 'khoa_le',
       displayName: 'Lê Đăng Khoa',
-      avatarUrl: '/avatars/cloud_drop',
+      avatarUrl: '/avatars/dong_chay',
+      frameId: 'bubbles',
       weeklyScore: 95,
       hydrationPercentage: 96,
       dailyGoalAchieved: 6,
@@ -186,7 +198,7 @@ FriendsState buildSampleFriendsState({
       userId: 'me_1',
       username: 'minh_nguyen',
       displayName: 'Nguyễn Minh',
-      avatarUrl: '/avatars/water_drop',
+      avatarUrl: '/avatars/giot_nuoc',
       weeklyScore: 88,
       hydrationPercentage: 88,
       dailyGoalAchieved: 5,
@@ -197,7 +209,8 @@ FriendsState buildSampleFriendsState({
       userId: 'f1',
       username: 'linh_tran',
       displayName: 'Trần Ngọc Linh',
-      avatarUrl: '/avatars/coral_spirit',
+      avatarUrl: '/avatars/thuy_linh',
+      frameId: 'coral',
       weeklyScore: 76,
       hydrationPercentage: 74,
       dailyGoalAchieved: 4,
@@ -265,6 +278,7 @@ Widget _buildFriendsHarness({
   int coins = 1240,
   bool profileLoaded = true,
   int unreadCount = 2,
+  AvatarFrameStyle? myFrame,
   double textScale = 1.0,
   bool disableAnimations = true,
 }) {
@@ -273,6 +287,7 @@ Widget _buildFriendsHarness({
   return ProviderScope(
     overrides: [
       friendsNotifierProvider.overrideWith(() => friendsNotifier),
+      framesOverride(worn: myFrame),
       profileNotifierProvider.overrideWith(
         () => _StubProfileNotifier(
           ProfileState(
@@ -318,6 +333,81 @@ Widget _buildFriendsHarness({
 }
 
 void main() {
+  testWidgets('a suggestion is invited by account id, not by name', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final social = _FakeSocialService();
+    await tester.pumpWidget(
+      _buildFriendsHarness(
+        socialService: social,
+        friendsNotifier: _StubFriendsNotifier(
+          () async => buildSampleFriendsState(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kết bạn'));
+    await tester.pumpAndSettle();
+    expect(social.requestedIds, ['sug_1']);
+  });
+
+  testWidgets('everyone wears their own frame, mine as it is right now', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    Map<String, dynamic> row(String id, int rank, String? frame) => {
+          'user_id': id,
+          'username': id,
+          'display_name': id,
+          'avatar_url': '/avatars/giot_nuoc',
+          'frame_id': frame,
+          'weekly_score': 90.0,
+          'hydration_percentage': 90.0,
+          'daily_goal_achieved': 3,
+          'total_volume_ml': 9000,
+          'rank': rank,
+        };
+
+    await tester.pumpWidget(
+      _buildFriendsHarness(
+        myFrame: AvatarFrameStyle.koi,
+        friendsNotifier: _StubFriendsNotifier(
+          () async => buildSampleFriendsState(
+            friends: [
+              buildSampleFriendsState().friends.first.copyWith(
+                    frameId: 'coral',
+                  ),
+            ],
+            pendingRequests: const [],
+            interactionLeaderboard: const [],
+            weeklyLeaderboard: [
+              WeeklyLeaderboardEntry.fromJson(row('f1', 1, 'lotus')),
+              // Loaded before the user changed frames.
+              WeeklyLeaderboardEntry.fromJson(row('me_1', 2, 'ripple')),
+              WeeklyLeaderboardEntry.fromJson(row('f2', 3, null)),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final frames = tester
+        .widgetList<AvatarFrame>(find.byType(AvatarFrame))
+        .map((frame) => frame.frame);
+    expect(frames, [
+      AvatarFrameStyle.lotus,
+      AvatarFrameStyle.koi,
+      AvatarFrameStyle.coral,
+    ]);
+  });
+
   testWidgets(
       'responsive matrix across 4 sizes and 3 text scales (no overflow)',
       (tester) async {

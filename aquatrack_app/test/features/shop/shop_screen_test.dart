@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/responsive_layout_helper.dart';
+import '../../helpers/frames_stub.dart';
 
 class _StubShopProfileNotifier extends ProfileNotifier {
   final ProfileState initial;
@@ -78,6 +79,7 @@ Widget _buildShopHarness({
 }) {
   return ProviderScope(
     overrides: [
+      framesOverride(),
       profileNotifierProvider.overrideWith(() => profileNotifier),
       streakFreezeStatusProvider.overrideWith((ref) {
         return freezeStatus.when(
@@ -212,6 +214,7 @@ void main() {
         child: ProviderScope(
           overrides: [
             apiClientProvider.overrideWithValue(failingApi),
+            framesOverride(),
             profileNotifierProvider.overrideWith(
               () => _StubShopProfileNotifier(
                 const ProfileState(
@@ -253,6 +256,7 @@ void main() {
         child: ProviderScope(
           overrides: [
             apiClientProvider.overrideWithValue(okApi),
+            framesOverride(),
             profileNotifierProvider.overrideWith(
               () => _StubShopProfileNotifier(
                 const ProfileState(

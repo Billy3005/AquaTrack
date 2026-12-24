@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/responsive_layout_helper.dart';
+import '../../helpers/frames_stub.dart';
 
 class _StubAvatarProfileNotifier extends ProfileNotifier {
   final ProfileState initial;
@@ -50,6 +51,7 @@ Widget _buildAvatarsHarness({
 }) {
   return ProviderScope(
     overrides: [
+      framesOverride(),
       profileNotifierProvider.overrideWith(() => profileNotifier),
     ],
     child: MaterialApp(

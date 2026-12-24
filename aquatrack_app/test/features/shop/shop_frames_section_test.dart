@@ -13,6 +13,7 @@ import 'package:aquatrack_app/features/avatars/providers/frames_provider.dart';
 import 'package:aquatrack_app/features/avatars/widgets/aqua_avatar.dart';
 import 'package:aquatrack_app/features/avatars/widgets/avatar_frame.dart';
 import 'package:aquatrack_app/features/avatars/widgets/framed_avatar.dart';
+import 'package:aquatrack_app/features/profile/providers/profile_provider.dart';
 import 'package:aquatrack_app/features/shop/widgets/shop_frames_section.dart';
 import 'package:aquatrack_app/shared/widgets/ui/ui.dart';
 import 'package:flutter/material.dart';
@@ -116,15 +117,27 @@ class _SignedIn extends StateNotifier<AuthState> implements AuthStateNotifier {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Widget framesApp(
-  FakeFrameServer server, {
-  double textScale = 1,
-  VoidCallback? onCoinsSpent,
-}) =>
+/// The account as the rest of the app knows it, coin balance included.
+class _Profile extends ProfileNotifier {
+  final int coins;
+  _Profile(this.coins);
+
+  @override
+  ProfileState build() => ProfileState(
+        userName: 'minh',
+        selectedAvatar: 'thuy_linh',
+        dailyGoalMl: 2000,
+        coins: coins,
+        isLoaded: true,
+      );
+}
+
+Widget framesApp(FakeFrameServer server, {double textScale = 1}) =>
     ProviderScope(
       overrides: [
         apiClientProvider.overrideWithValue(server),
         authStateProvider.overrideWith((ref) => _SignedIn()),
+        profileNotifierProvider.overrideWith(() => _Profile(server.coins)),
       ],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -140,10 +153,7 @@ Widget framesApp(
           body: ListView(
             padding: const EdgeInsets.all(AppSpacing.lg),
             children: [
-              ShopFramesSection(
-                avatar: kAvatarById['thuy_linh']!,
-                onCoinsSpent: onCoinsSpent,
-              ),
+              ShopFramesSection(avatar: kAvatarById['thuy_linh']!),
             ],
           ),
         ),
@@ -158,8 +168,7 @@ AppButton _button(WidgetTester tester, String label) =>
 void main() {
   testWidgets('buy a frame, put it on, take it off', (tester) async {
     final server = FakeFrameServer();
-    var spent = 0;
-    await tester.pumpWidget(framesApp(server, onCoinsSpent: () => spent++));
+    await tester.pumpWidget(framesApp(server));
     await tester.pumpAndSettle();
 
     expect(find.byType(AvatarFrame), findsNWidgets(6));
@@ -171,8 +180,11 @@ void main() {
 
     await tester.tap(find.text('Mua, 80 xu'));
     await tester.pumpAndSettle();
-    expect(spent, 1);
     expect(server.coins, 20);
+    final account = ProviderScope.containerOf(
+      tester.element(find.byType(ShopFramesSection)),
+    ).read(profileNotifierProvider);
+    expect(account.coins, 20, reason: 'the balance on the page must follow');
 
     await tester.tap(find.text('Đeo khung này'));
     await tester.pumpAndSettle();
@@ -201,6 +213,27 @@ void main() {
       findsOneWidget,
     );
     expect(_button(tester, 'Mua, 400 xu').onPressed, isNull);
+  });
+
+  testWidgets('coins spent elsewhere on the page count at once', (
+    tester,
+  ) async {
+    await tester.pumpWidget(framesApp(FakeFrameServer(coins: 300)));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ShopFramesSection)),
+    );
+    // The shop page itself listens to the balance.
+    container.listen(profileNotifierProvider, (_, __) {});
+    container.read(profileNotifierProvider.notifier).applyCoinBalance(50);
+
+    await tester.tap(find.text('Gợn sóng'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Còn thiếu 30 xu. Làm nhiệm vụ để kiếm thêm.'),
+      findsOneWidget,
+    );
+    expect(_button(tester, 'Mua, 80 xu').onPressed, isNull);
   });
 
   testWidgets('a double tap buys once', (tester) async {

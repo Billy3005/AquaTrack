@@ -175,12 +175,12 @@ class SocialService {
     }
   }
 
-  /// Send friend request
-  Future<bool> sendFriendRequest(String username, String? message) async {
+  /// Send a friend request. Goes by account id: usernames are not unique.
+  Future<bool> sendFriendRequest(String userId, String? message) async {
     try {
       final response = await _apiService.post<Map<String, dynamic>>(
         '/friends/request/',
-        data: {'username': username, if (message != null) 'message': message},
+        data: {'user_id': userId, if (message != null) 'message': message},
       );
 
       return response.isSuccess;

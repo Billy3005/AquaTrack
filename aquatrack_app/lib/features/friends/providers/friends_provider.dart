@@ -281,9 +281,9 @@ class FriendsNotifier extends _$FriendsNotifier {
   }
 
   /// Send friend request
-  Future<bool> sendFriendRequest(String username, {String? message}) async {
+  Future<bool> sendFriendRequest(String userId, {String? message}) async {
     try {
-      final success = await _socialService.sendFriendRequest(username, message);
+      final success = await _socialService.sendFriendRequest(userId, message);
 
       if (success) {
         // Refresh pending requests
