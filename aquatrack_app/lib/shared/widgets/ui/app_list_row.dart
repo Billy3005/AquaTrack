@@ -100,6 +100,12 @@ class _AppListRowState extends State<AppListRow> {
       ),
     );
 
+    // A row with its own label is read as that label only.
+    final labelledContent = ExcludeSemantics(
+      excluding: widget.semanticLabel != null,
+      child: rowContent,
+    );
+
     final body = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -117,12 +123,12 @@ class _AppListRowState extends State<AppListRow> {
                 onTap: interactive ? widget.onTap : null,
                 onFocusChange: (value) => setState(() => _focused = value),
                 focusColor: AppColors.cyanLight.withValues(alpha: 0.14),
-                child: rowContent,
+                child: labelledContent,
               ),
             ),
           )
         else
-          rowContent,
+          labelledContent,
         if (widget.showDivider)
           const Divider(
             height: 1,

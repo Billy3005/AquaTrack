@@ -88,7 +88,10 @@ class _AppSurfaceState extends State<AppSurface> {
             onFocusChange: (value) => setState(() => _focused = value),
             borderRadius: AppRadius.surfaceAll,
             focusColor: AppColors.cyanLight.withValues(alpha: 0.14),
-            child: Padding(padding: widget.padding, child: widget.child),
+            child: ExcludeSemantics(
+              excluding: widget.semanticLabel != null,
+              child: Padding(padding: widget.padding, child: widget.child),
+            ),
           ),
         ),
       ),

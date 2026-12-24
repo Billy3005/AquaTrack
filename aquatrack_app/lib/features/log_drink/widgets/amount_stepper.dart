@@ -83,37 +83,39 @@ class AmountStepper extends StatelessWidget {
                             horizontal: AppSpacing.sm,
                             vertical: AppSpacing.sm,
                           ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  formatted,
-                                  maxLines: 1,
-                                  style: AppTextStyles.waterAmount,
+                          child: ExcludeSemantics(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    formatted,
+                                    maxLines: 1,
+                                    style: AppTextStyles.waterAmount,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: AppSpacing.xxs),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    'ml',
-                                    style: AppTextStyles.labelMedium.copyWith(
-                                      color: AppColors.cyanLight,
+                                const SizedBox(height: AppSpacing.xxs),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'ml',
+                                      style: AppTextStyles.labelMedium.copyWith(
+                                        color: AppColors.cyanLight,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.xxs),
-                                  const Icon(
-                                    Icons.edit_outlined,
-                                    size: 14,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ],
-                              ),
-                            ],
+                                    const SizedBox(width: AppSpacing.xxs),
+                                    const Icon(
+                                      Icons.edit_outlined,
+                                      size: 14,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),

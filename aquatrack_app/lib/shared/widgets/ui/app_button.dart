@@ -175,7 +175,13 @@ class _AppButtonState extends State<AppButton> {
             onFocusChange: (value) => setState(() => _focused = value),
             borderRadius: AppRadius.pill,
             focusColor: AppColors.cyanLight.withValues(alpha: 0.16),
-            child: Center(widthFactor: widget.expand ? null : 1, child: child),
+            // The outer label already says this; reading the text too would repeat it.
+            child: ExcludeSemantics(
+              child: Center(
+                widthFactor: widget.expand ? null : 1,
+                child: child,
+              ),
+            ),
           ),
         ),
       ),

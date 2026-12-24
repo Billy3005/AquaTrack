@@ -202,14 +202,17 @@ class MeasureField extends StatelessWidget {
                 const SizedBox(width: AppSpacing.xs),
               ],
             ),
-            Semantics(
-              label: label,
-              child: Slider(
-                value: value,
-                min: min,
-                max: max,
-                semanticFormatterCallback: (v) => '${formatKg(v)} $unit',
-                onChanged: _set,
+            // Merged so the slider itself carries the name.
+            MergeSemantics(
+              child: Semantics(
+                label: label,
+                child: Slider(
+                  value: value,
+                  min: min,
+                  max: max,
+                  semanticFormatterCallback: (v) => '${formatKg(v)} $unit',
+                  onChanged: _set,
+                ),
               ),
             ),
           ],

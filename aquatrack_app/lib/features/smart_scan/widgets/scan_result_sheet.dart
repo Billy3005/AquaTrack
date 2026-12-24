@@ -237,29 +237,32 @@ class _ScanResultPanelState extends State<ScanResultPanel> {
                             constraints: const BoxConstraints(
                               minHeight: AppSpacing.minTouchTarget,
                             ),
-                            child: Center(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.baseline,
-                                textBaseline: TextBaseline.alphabetic,
-                                children: [
-                                  Flexible(
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        '$formattedMl ml',
-                                        maxLines: 1,
-                                        style: AppTextStyles.displaySmall,
+                            child: ExcludeSemantics(
+                              child: Center(
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.baseline,
+                                  textBaseline: TextBaseline.alphabetic,
+                                  children: [
+                                    Flexible(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          '$formattedMl ml',
+                                          maxLines: 1,
+                                          style: AppTextStyles.displaySmall,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.xxs),
-                                  const Icon(
-                                    Icons.edit_outlined,
-                                    size: 16,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ],
+                                    const SizedBox(width: AppSpacing.xxs),
+                                    const Icon(
+                                      Icons.edit_outlined,
+                                      size: 16,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),

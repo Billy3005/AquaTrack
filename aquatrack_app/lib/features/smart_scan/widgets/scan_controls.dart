@@ -121,10 +121,12 @@ class ScanControls extends StatelessWidget {
                           padding: EdgeInsets.symmetric(
                             horizontal: AppSpacing.sm,
                           ),
-                          child: Center(
-                            child: Text(
-                              'Nhập tay',
-                              style: AppTextStyles.labelLarge,
+                          child: ExcludeSemantics(
+                            child: Center(
+                              child: Text(
+                                'Nhập tay',
+                                style: AppTextStyles.labelLarge,
+                              ),
                             ),
                           ),
                         ),

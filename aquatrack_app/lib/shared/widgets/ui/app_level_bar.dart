@@ -171,7 +171,10 @@ class _AppLevelBarState extends State<AppLevelBar> {
                 '${widget.currentXp} trên ${widget.nextLevelXp} XP');
 
     if (widget.onTap == null) {
-      return Semantics(label: semanticText, child: content);
+      return Semantics(
+        label: semanticText,
+        child: ExcludeSemantics(child: content),
+      );
     }
 
     return Semantics(
@@ -197,7 +200,7 @@ class _AppLevelBarState extends State<AppLevelBar> {
                 horizontal: AppSpacing.xs,
                 vertical: AppSpacing.xs,
               ),
-              child: Center(child: content),
+              child: ExcludeSemantics(child: Center(child: content)),
             ),
           ),
         ),

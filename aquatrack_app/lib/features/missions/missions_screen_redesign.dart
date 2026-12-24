@@ -180,6 +180,7 @@ class _MissionsScreenRedesignState
             if (data.currentStreak > 0)
               Semantics(
                 label: 'Chuỗi ${data.currentStreak} ngày liên tiếp',
+                excludeSemantics: true,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.sm,
@@ -405,10 +406,9 @@ class _MissionsScreenRedesignState
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Semantics(
-          button: true,
           expanded: _showCompleted,
-          label: 'Đã hoàn thành, ${completed.length} nhiệm vụ',
           child: AppSurface(
+            semanticLabel: 'Đã hoàn thành, ${completed.length} nhiệm vụ',
             padding: EdgeInsets.zero,
             onTap: () => setState(() => _showCompleted = !_showCompleted),
             child: Padding(

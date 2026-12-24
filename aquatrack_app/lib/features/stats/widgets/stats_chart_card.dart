@@ -144,6 +144,7 @@ class _StatsChartCardState extends State<StatsChartCard> {
         children: [
           Semantics(
             label: _chartSemanticSummary(),
+            excludeSemantics: true,
             child: SizedBox(
               width: double.infinity,
               child: Wrap(

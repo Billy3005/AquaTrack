@@ -676,12 +676,14 @@ class _ReminderSlotRow extends StatelessWidget {
       ),
       title: slot.label,
       subtitle: 'Giọng: ${slot.tone.label}',
-      trailing: Semantics(
-        toggled: slot.enabled,
-        label: 'Nhắc lúc ${slot.timeLabel}, ${slot.label}',
-        child: Switch(
-          value: slot.enabled,
-          onChanged: (_) => onToggle(),
+      // Merged so the switch itself carries the name, not the row around it.
+      trailing: MergeSemantics(
+        child: Semantics(
+          label: 'Nhắc lúc ${slot.timeLabel}, ${slot.label}',
+          child: Switch(
+            value: slot.enabled,
+            onChanged: (_) => onToggle(),
+          ),
         ),
       ),
       showDivider: showDivider,
