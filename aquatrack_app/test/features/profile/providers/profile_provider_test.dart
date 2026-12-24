@@ -5,7 +5,41 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:aquatrack_app/core/di/app_providers.dart';
+import 'package:aquatrack_app/core/network/api_client.dart';
 import 'package:aquatrack_app/features/profile/providers/profile_provider.dart';
+
+class _FakeApi implements ApiClient {
+  final List<Object?> sent = [];
+
+  @override
+  Future<ApiResponse<T>> put<T>(
+    String endpoint, {
+    dynamic data,
+    T Function(dynamic)? fromJson,
+  }) async {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    sent.add(data);
+    return ApiResponse(
+      statusCode: 200,
+      message: 'ok',
+      data: <String, dynamic>{} as T,
+    );
+  }
+
+  @override
+  Future<ApiResponse<T>> get<T>(
+    String endpoint, {
+    Map<String, dynamic>? queryParams,
+    T Function(dynamic)? fromJson,
+  }) async {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    return ApiResponse(statusCode: 503, message: 'down');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// Test ProfileProvider backend integration behavior
 /// Focus: Testing behavior - does provider support real user data loading?
@@ -62,6 +96,24 @@ void main() {
 
       // Daily goal should come from Water Formula calculation only
       container.dispose();
+    });
+
+    test('a save with no screen listening still completes', () async {
+      // Onboarding only reads the notifier, so it can be disposed between the
+      // requests. That must not turn an accepted save into an error.
+      final api = _FakeApi();
+      final container = ProviderContainer(
+        overrides: [apiClientProvider.overrideWithValue(api)],
+      );
+      addTearDown(container.dispose);
+
+      await container
+          .read(profileNotifierProvider.notifier)
+          .updateBodyInfo(weight: 60.5);
+
+      expect(api.sent, [
+        {'weight': 60.5},
+      ]);
     });
   });
 }

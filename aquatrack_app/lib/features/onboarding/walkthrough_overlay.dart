@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/constants/app_colors.dart';
-import '../../core/constants/app_text_styles.dart';
 import '../../core/di/app_providers.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
+import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/logger.dart';
+import '../../shared/widgets/ui/ui.dart';
 import 'walkthrough_targets.dart';
 
 /// One spotlight stop: a widget to cut out of the scrim, plus what to say
@@ -51,42 +53,36 @@ class WalkthroughHost {
   static final List<WalkthroughStep> defaultSteps = [
     WalkthroughStep(
       targetKey: WalkthroughTargets.water,
-      title: 'Màn hình chính',
-      body:
-          'Giọt nước đầy dần theo lượng bạn uống trong ngày. Nhấn vào giọt để '
-          'ghi nhanh một ly.',
+      title: 'Theo dõi mực nước',
+      body: 'Mực nước dâng dần theo lượng bạn uống. Bấm "Ghi 250 ml" mỗi khi '
+          'uống xong một cốc.',
     ),
     WalkthroughStep(
       targetKey: WalkthroughTargets.smartScan,
-      title: 'Chụp ảnh, AI đếm ml',
-      body:
-          'Không cần nhập tay. Chụp ly nước của bạn, AI ước lượng dung tích và '
-          'ghi vào nhật ký.',
+      title: 'Chụp thay vì nhập',
+      body: 'Chụp ly nước, app ước lượng dung tích để bạn kiểm tra rồi lưu.',
       radius: 999,
     ),
     WalkthroughStep(
       targetKey: WalkthroughTargets.coach,
-      title: 'AI Coach',
-      body:
-          'Hỏi bất cứ điều gì về thói quen uống nước. Coach đọc dữ liệu thật '
-          'của bạn để trả lời, không nói chung chung.',
+      title: 'Hỏi AI Coach',
+      body: 'Hỏi về thói quen uống nước. Coach trả lời dựa trên nhật ký của '
+          'bạn.',
     ),
     WalkthroughStep(
       targetKey: WalkthroughTargets.missions,
-      title: 'Nhiệm vụ hằng ngày',
-      body: 'Hoàn thành nhiệm vụ để nhận XP và xu, lên cấp và mở avatar mới.',
+      title: 'Làm nhiệm vụ',
+      body: 'Xong nhiệm vụ mỗi ngày để nhận XP và xu, lên cấp và mở avatar.',
     ),
     WalkthroughStep(
       targetKey: WalkthroughTargets.friends,
-      title: 'Bạn bè',
-      body:
-          'Kết bạn, so kè trên bảng xếp hạng tuần, gửi quà và thách đấu nhau '
-          'uống đủ nước.',
+      title: 'Uống cùng bạn bè',
+      body: 'Kết bạn, xem bảng xếp hạng tuần, gửi quà và thách đấu nhau.',
     ),
     WalkthroughStep(
       targetKey: WalkthroughTargets.more,
-      title: 'Còn nữa ở đây',
-      body: 'Thống kê chi tiết và Cấp độ nằm trong nút "Thêm".',
+      title: 'Xem thêm',
+      body: 'Thống kê và Cấp độ nằm trong nút "Thêm".',
     ),
   ];
 
@@ -222,31 +218,35 @@ class _WalkthroughViewState extends State<_WalkthroughView> {
     final hole = target?.inflate(8);
     final isLast = _index == _steps.length - 1;
 
-    return Material(
-      type: MaterialType.transparency,
-      child: Semantics(
-        container: true,
-        label: 'Hướng dẫn sử dụng, bước ${_index + 1} trên ${_steps.length}',
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _next,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: TweenAnimationBuilder<Rect?>(
-                  duration: const Duration(milliseconds: 260),
-                  curve: Curves.easeOutCubic,
-                  tween: RectTween(begin: hole, end: hole),
-                  builder: (context, animated, _) => CustomPaint(
-                    painter: _SpotlightPainter(
-                      hole: animated ?? hole,
-                      radius: step.radius,
+    // The app behind the scrim cannot be tapped, so hide it from screen
+    // readers as well.
+    return BlockSemantics(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Semantics(
+          container: true,
+          label: 'Hướng dẫn sử dụng, bước ${_index + 1} trên ${_steps.length}',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _next,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: TweenAnimationBuilder<Rect?>(
+                    duration: AppMotion.resolve(context, AppMotion.standard),
+                    curve: Curves.easeOutCubic,
+                    tween: RectTween(begin: hole, end: hole),
+                    builder: (context, animated, _) => CustomPaint(
+                      painter: _SpotlightPainter(
+                        hole: animated ?? hole,
+                        radius: step.radius,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              _buildCard(screen, hole, isLast),
-            ],
+                _buildCard(screen, hole, isLast),
+              ],
+            ),
           ),
         ),
       ),
@@ -254,37 +254,42 @@ class _WalkthroughViewState extends State<_WalkthroughView> {
   }
 
   Widget _buildCard(Size screen, Rect? hole, bool isLast) {
-    const margin = 16.0;
-    final width = math.min(screen.width - margin * 2, 360.0);
+    final insets = MediaQuery.paddingOf(context);
+    // Put the card on the roomier side of the cut-out. The nav bar and the
+    // scan button both sit low, so in practice this resolves to "above".
+    final below = hole != null && hole.center.dy < screen.height / 2;
 
-    // Put the card on the roomier side of the cut-out. The nav bar and the FAB
-    // both sit low, so in practice this resolves to "above".
-    final below = hole == null || hole.center.dy < screen.height / 2;
-    final card = _StepCard(
-      width: width,
-      title: _steps[_index].title,
-      body: _steps[_index].body,
-      index: _index,
-      total: _steps.length,
-      isLast: isLast,
-      onNext: _next,
-      onSkip: _skip,
-    );
-
-    if (hole == null) {
-      return Center(child: card);
-    }
     return Positioned(
-      left: (screen.width - width) / 2,
-      top: below ? hole.bottom + 16 : null,
-      bottom: below ? null : screen.height - hole.top + 16,
-      child: card,
+      left: AppSpacing.md,
+      right: AppSpacing.md,
+      top: below ? hole.bottom + AppSpacing.md : insets.top + AppSpacing.md,
+      bottom: below || hole == null
+          ? insets.bottom + AppSpacing.md
+          : screen.height - hole.top + AppSpacing.md,
+      child: Align(
+        alignment: hole == null
+            ? Alignment.center
+            : below
+                ? Alignment.topCenter
+                : Alignment.bottomCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: _StepCard(
+            title: _steps[_index].title,
+            body: _steps[_index].body,
+            index: _index,
+            total: _steps.length,
+            isLast: isLast,
+            onNext: _next,
+            onSkip: _skip,
+          ),
+        ),
+      ),
     );
   }
 }
 
 class _StepCard extends StatelessWidget {
-  final double width;
   final String title;
   final String body;
   final int index;
@@ -294,7 +299,6 @@ class _StepCard extends StatelessWidget {
   final VoidCallback onSkip;
 
   const _StepCard({
-    required this.width,
     required this.title,
     required this.body,
     required this.index,
@@ -306,86 +310,53 @@ class _StepCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.cyan.withValues(alpha: 0.35)),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.cyan.withValues(alpha: 0.18),
-            blurRadius: 28,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
+    return AppSurface(
+      raised: true,
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            title,
-            style: AppTextStyles.headingMedium.copyWith(
-              color: AppColors.textPrimary,
-              fontSize: 17,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            body,
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.textSecondary,
-              height: 1.45,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              for (int i = 0; i < total; i++)
-                Padding(
-                  padding: const EdgeInsets.only(right: 5),
-                  child: Container(
-                    width: i == index ? 18 : 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: i == index
-                          ? AppColors.cyan
-                          : AppColors.textSecondary.withValues(alpha: 0.35),
-                      borderRadius: BorderRadius.circular(3),
+          // Scrolls instead of overflowing at very large text sizes.
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: AppTextStyles.titleLarge),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    body,
+                    style: AppTextStyles.bodyLarge.copyWith(
+                      color: AppColors.textSecondary,
                     ),
                   ),
-                ),
-              const Spacer(),
-              TextButton(
-                onPressed: onSkip,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              ExcludeSemantics(
                 child: Text(
-                  'Bỏ qua',
-                  style: AppTextStyles.label.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
+                  '${index + 1}/$total',
+                  style: AppTextStyles.bodyMedium,
                 ),
               ),
-              const SizedBox(width: 4),
-              FilledButton(
-                onPressed: onNext,
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.cyan,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(0, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                child: Text(
-                  isLast ? 'Xong' : 'Tiếp',
-                  style: AppTextStyles.label.copyWith(color: Colors.white),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: OverflowBar(
+                  alignment: MainAxisAlignment.end,
+                  overflowAlignment: OverflowBarAlignment.end,
+                  spacing: AppSpacing.xs,
+                  children: [
+                    if (!isLast)
+                      AppButton.text(label: 'Bỏ qua', onPressed: onSkip),
+                    AppButton.primary(
+                      label: isLast ? 'Xong' : 'Tiếp',
+                      onPressed: onNext,
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -405,7 +376,7 @@ class _SpotlightPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final scrim = Paint()..color = const Color(0xE60D1B2A); // AppColors.background @ 90%
+    final scrim = Paint()..color = AppColors.background.withValues(alpha: 0.9);
     final full = Path()..addRect(Offset.zero & size);
 
     if (hole == null) {

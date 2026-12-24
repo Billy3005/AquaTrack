@@ -1,10 +1,20 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/constants/app_colors.dart';
 import '../../core/hydration/water_goal.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
+import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/logger.dart';
+import '../../shared/widgets/ui/ui.dart';
+import '../home/widgets/home_formatters.dart';
+import 'body_info/body_info.dart';
+import 'body_info/body_info_fields.dart';
 import 'providers/profile_provider.dart';
 
+/// Edit body info and habits. Sends only what changed, and says beforehand
+/// what the save does to the daily goal.
 class EditBodyInfoScreen extends ConsumerStatefulWidget {
   const EditBodyInfoScreen({super.key});
 
@@ -13,1293 +23,283 @@ class EditBodyInfoScreen extends ConsumerStatefulWidget {
 }
 
 class _EditBodyInfoScreenState extends ConsumerState<EditBodyInfoScreen> {
-  static const int _minAge = 10;
-  static const int _maxAge = 100;
+  BodyInfo? _saved;
+  late ProfileState _profile;
+  late BodyInfo _info;
+  String? _veggie;
+  int _coffee = 0;
+  int _alcohol = 0;
+  bool _dietTouched = false;
+  bool _saving = false;
+  bool _reloading = false;
 
-  // Form controllers
-  String? _selectedGender;
-  int _age = 25;
-  double _height = 168;
-  double _weight = 60.0;
-  String? _selectedActivityLevel;
-  String? _selectedJobType;
-  List<String> _healthConditions = ['none'];
-  String _veggieIntake = 'mid';
-  int _coffeeCupsPerDay = 1;
-  int _alcoholUnitsPerDay = 0;
-
-  bool _isLoading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // Initialize with default values, will update in build method
+  /// Fill the form once, when the real profile has arrived. Later refreshes
+  /// must not throw away what is being edited.
+  void _fillFrom(ProfileState profile) {
+    if (_saved != null || !profile.isLoaded) return;
+    _profile = profile;
+    _info = _saved = BodyInfo.fromProfile(profile);
+    _veggie = switch (profile.veggieIntake) {
+      final String saved => normalizeVeggieIntake(saved),
+      null => null,
+    };
+    _coffee = (profile.coffeeCupsPerDay ?? 0).clamp(0, 10);
+    _alcohol = (profile.alcoholUnitsPerDay ?? 0).clamp(0, 10);
   }
+
+  bool get _bodyChanged => _info != _saved;
+  bool get _changed => _bodyChanged || _dietTouched;
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      // Send a body field when it changed, or when the account never had it
+      // and the form was showing a starting value. A habits-only edit sends
+      // none, because any body field makes the server recalculate the goal.
+      final saved = _saved!;
+      bool same(Object? a, Object? b) =>
+          a is Set && b is Set ? setEquals(a, b) : a == b;
+      T? changed<T>(T now, T before, Object? stored) =>
+          _bodyChanged && (!same(now, before) || stored == null) ? now : null;
+      await ref.read(profileNotifierProvider.notifier).updateBodyInfo(
+            gender:
+                changed<String?>(_info.gender, saved.gender, _profile.gender),
+            age: changed(_info.age, saved.age, _profile.age),
+            height: changed(_info.height, saved.height, _profile.height),
+            weight: changed(_info.weight, saved.weight, _profile.weight),
+            activityLevel:
+                changed(_info.activity, saved.activity, _profile.activityLevel),
+            jobType: changed(_info.job, saved.job, _profile.jobType),
+            healthConditions: changed(_info.health, saved.health,
+                        _profile.healthConditions) ==
+                    null
+                ? null
+                : _info.healthIds,
+            veggieIntake: _dietTouched ? _veggie : null,
+            coffeeCupsPerDay: _dietTouched ? _coffee : null,
+            alcoholUnitsPerDay: _dietTouched ? _alcohol : null,
+          );
+      if (!mounted) return;
+      AppSnackBar.showSuccess(context, 'Đã lưu thông tin của bạn.');
+      Navigator.of(context).pop();
+    } catch (e) {
+      AppLogger.error('EditBodyInfo', 'Save failed', e);
+      if (!mounted) return;
+      setState(() => _saving = false);
+      AppSnackBar.showError(
+        context,
+        'Chưa lưu được. Kiểm tra mạng rồi thử lại.',
+      );
+    }
+  }
+
+  Future<void> _reload() async {
+    setState(() => _reloading = true);
+    await ref.read(profileNotifierProvider.notifier).refreshProfile();
+    if (mounted) setState(() => _reloading = false);
+  }
+
+  Future<void> _confirmLeave() async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Bỏ thay đổi?'),
+        content: const Text('Những gì bạn vừa sửa sẽ không được lưu.'),
+        actions: [
+          AppButton.text(
+            label: 'Sửa tiếp',
+            onPressed: () => Navigator.of(context).pop(false),
+          ),
+          AppButton.text(
+            label: 'Bỏ thay đổi',
+            onPressed: () => Navigator.of(context).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (leave == true && mounted) Navigator.of(context).pop();
+  }
+
+  void _update(BodyInfo info) => setState(() => _info = info);
+
+  void _updateDiet(VoidCallback change) => setState(() {
+        change();
+        _dietTouched = true;
+      });
 
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(profileNotifierProvider);
+    _fillFrom(profile);
+    final ready = _saved != null;
 
-    // Initialize with current profile data on first build
-    if (_selectedGender == null) {
-      _selectedGender = profile.gender;
-      _age = (profile.age ?? 25).clamp(_minAge, _maxAge);
-      _height = (profile.height ?? 168).toDouble().clamp(130.0, 210.0);
-      _weight = (profile.weight ?? 60.0).clamp(30.0, 150.0);
-      _selectedActivityLevel = profile.activityLevel == 'athlete'
-          ? 'very_active'
-          : profile.activityLevel;
-      _selectedJobType =
-          profile.jobType == 'field' ? 'outdoor' : profile.jobType;
-      _healthConditions = (profile.healthConditions ?? ['none'])
-          .map((c) => c == 'neurological' ? 'kidney' : c)
-          .toList();
-      _veggieIntake =
-          'mid'; // Default value as profile doesn't have this field yet
-      _coffeeCupsPerDay = profile.coffeeCupsPerDay ?? 1;
-      _alcoholUnitsPerDay = profile.alcoholUnitsPerDay ?? 0;
-    }
+    return PopScope(
+      canPop: !_saving && (!ready || !_changed),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_saving) _confirmLeave();
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Column(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(AppSpacing.lg),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const AppScreenHeader(title: 'Sửa thông tin'),
+                          const SizedBox(height: AppSpacing.xl),
+                          if (ready)
+                            ..._fields()
+                          else
+                            AppErrorState(
+                              title: 'Chưa tải được thông tin của bạn',
+                              message: 'Cần có mạng để xem và sửa thông tin.',
+                              isRetrying: _reloading,
+                              onRetry: _reload,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (ready) _bottomBar(profile.dailyGoalMl),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildHeader(),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+  List<Widget> _fields() => [
+        BodySection(
+          title: 'Giới tính',
+          child: OptionPills(
+            options: genderOptions,
+            selected: {if (_info.gender != null) _info.gender!},
+            onTap: (id) => _update(_info.copyWith(gender: id)),
+          ),
+        ),
+        MeasureFields(info: _info, onChanged: _update),
+        const SizedBox(height: AppSpacing.sm),
+        BodySection(
+          title: 'Bạn tập luyện thế nào?',
+          child: OptionList(
+            options: activityOptions,
+            selected: _info.activity,
+            onChanged: (id) => _update(_info.copyWith(activity: id)),
+          ),
+        ),
+        BodySection(
+          title: 'Công việc hằng ngày',
+          child: OptionList(
+            options: jobOptions,
+            selected: _info.job,
+            onChanged: (id) => _update(_info.copyWith(job: id)),
+          ),
+        ),
+        BodySection(
+          title: 'Sức khoẻ',
+          hint: 'Chọn những mục đúng với bạn, hoặc để trống.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              OptionPills(
+                options: _info.visibleHealthOptions,
+                selected: _info.health,
+                onTap: (id) => _update(_info.toggleHealth(id)),
+              ),
+              if (_info.goal.needsMedicalAdvice) ...[
+                const SizedBox(height: AppSpacing.sm),
+                const MedicalNotice(),
+              ],
+            ],
+          ),
+        ),
+        BodySection(
+          title: 'Thói quen ăn uống',
+          hint: 'Để bạn tự theo dõi. Phần này không làm đổi mục tiêu nước.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AppSurface(
+                padding: EdgeInsets.zero,
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(height: 20),
-                    _buildGenderSection(),
-                    const SizedBox(height: 24),
-                    _buildAgeSection(),
-                    const SizedBox(height: 24),
-                    _buildHeightSection(),
-                    const SizedBox(height: 24),
-                    _buildWeightSection(),
-                    const SizedBox(height: 24),
-                    _buildActivityLevelSection(),
-                    const SizedBox(height: 24),
-                    _buildJobTypeSection(),
-                    const SizedBox(height: 24),
-                    _buildHealthConditionsSection(),
-                    const SizedBox(height: 24),
-                    _buildVeggieIntakeSection(),
-                    const SizedBox(height: 24),
-                    _buildCoffeeAlcoholSection(),
-                    const SizedBox(height: 32),
+                    CountField(
+                      label: 'Cà phê',
+                      unit: 'cốc mỗi ngày',
+                      showDivider: true,
+                      value: _coffee,
+                      onChanged: (v) => _updateDiet(() => _coffee = v),
+                    ),
+                    CountField(
+                      label: 'Rượu bia',
+                      unit: 'lon hoặc ly mỗi ngày',
+                      value: _alcohol,
+                      onChanged: (v) => _updateDiet(() => _alcohol = v),
+                    ),
                   ],
                 ),
               ),
-            ),
-            _buildBottomActions(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: () => Navigator.pop(context),
-            icon:
-                const Icon(Icons.arrow_back_ios, color: Colors.white, size: 20),
-          ),
-          const Expanded(
-            child: Text(
-              'Sửa thông tin',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                fontFamily: 'SF Pro Text',
+              const SizedBox(height: AppSpacing.md),
+              const Text('Rau củ quả', style: AppTextStyles.titleMedium),
+              const SizedBox(height: AppSpacing.xs),
+              OptionPills(
+                options: veggieOptions,
+                selected: {if (_veggie != null) _veggie!},
+                onTap: (id) => _updateDiet(() => _veggie = id),
               ),
-            ),
+            ],
           ),
-          const SizedBox(width: 48), // Balance the back button
-        ],
+        ),
+      ];
+
+  Widget _bottomBar(int currentGoal) {
+    final newGoal = _info.goal.totalMl;
+    final now = HomeFormatters.formatMl(currentGoal);
+    final next = HomeFormatters.formatMl(newGoal);
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.dividerColor)),
       ),
-    );
-  }
-
-  Widget _buildGenderSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'GIỚI TÍNH',
-          style: TextStyle(
-            color: Color(0xFF64748B),
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            letterSpacing: 0.5,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(child: _buildGenderButton('male', 'Nam', Icons.male)),
-            const SizedBox(width: 12),
-            Expanded(child: _buildGenderButton('female', 'Nữ', Icons.female)),
-            const SizedBox(width: 12),
-            Expanded(child: _buildGenderButton('other', 'Khác', Icons.circle)),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildGenderButton(String value, String label, IconData icon) {
-    final isSelected = _selectedGender == value;
-
-    return GestureDetector(
-      onTap: () => setState(() => _selectedGender = value),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.cyan : AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected
-                ? AppColors.cyan
-                : Colors.white.withValues(alpha: 0.08),
-          ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.sm,
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(
-              icon,
-              color:
-                  isSelected ? AppColors.background : AppColors.textSecondary,
-              size: 20,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                color: isSelected ? AppColors.background : Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAgeSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'TUỔI',
-          style: TextStyle(
-            color: Color(0xFF64748B),
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            letterSpacing: 0.5,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              IconButton(
-                onPressed: _age > _minAge
-                    ? () => setState(
-                        () => _age = (_age - 1).clamp(_minAge, _maxAge))
-                    : null,
-                icon: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: _age > _minAge ? AppColors.cyan : AppColors.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.1),
-                    ),
-                  ),
-                  child: Icon(
-                    Icons.remove,
-                    color: _age > _minAge
-                        ? AppColors.background
-                        : AppColors.textSecondary,
-                    size: 16,
-                  ),
-                ),
-              ),
+            if (_bodyChanged) ...[
               Text(
-                '$_age tuổi',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: 'SF Pro Rounded',
+                newGoal == currentGoal
+                    ? 'Mục tiêu giữ nguyên $now ml mỗi ngày.'
+                    : 'Mục tiêu sẽ đổi từ $now thành $next ml mỗi ngày.',
+                textAlign: TextAlign.center,
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: AppColors.cyanLight,
                 ),
               ),
-              IconButton(
-                onPressed: _age < _maxAge
-                    ? () => setState(
-                        () => _age = (_age + 1).clamp(_minAge, _maxAge))
-                    : null,
-                icon: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: _age < _maxAge ? AppColors.cyan : AppColors.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.1),
-                    ),
-                  ),
-                  child: Icon(
-                    Icons.add,
-                    color: _age < _maxAge
-                        ? AppColors.background
-                        : AppColors.textSecondary,
-                    size: 16,
-                  ),
-                ),
-              ),
+              const SizedBox(height: AppSpacing.xs),
             ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildHeightSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'CHIỀU CAO',
-              style: TextStyle(
-                color: Color(0xFF64748B),
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                letterSpacing: 0.5,
-              ),
+            AppButton.primary(
+              label: 'Lưu thay đổi',
+              expand: true,
+              isLoading: _saving,
+              onPressed: _changed && !_saving ? _save : null,
             ),
-            Text(
-              '130-210cm',
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 10,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-          ),
-          child: Column(
-            children: [
-              Text(
-                '${_height.round()} cm',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: 'SF Pro Rounded',
-                ),
-              ),
-              const SizedBox(height: 16),
-              SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  trackHeight: 4,
-                  thumbShape: const RoundSliderThumbShape(
-                    enabledThumbRadius: 10,
-                  ),
-                ),
-                child: Slider(
-                  value: _height,
-                  min: 130,
-                  max: 210,
-                  activeColor: AppColors.cyan,
-                  inactiveColor: Colors.white.withValues(alpha: 0.2),
-                  thumbColor: Colors.white,
-                  onChanged: (value) => setState(() => _height = value),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildWeightSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'CÂN NẶNG',
-              style: TextStyle(
-                color: Color(0xFF64748B),
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                letterSpacing: 0.5,
-              ),
-            ),
-            Text(
-              '30-150kg',
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 10,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-          ),
-          child: Column(
-            children: [
-              Text(
-                '${_weight.toStringAsFixed(1)} kg',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: 'SF Pro Rounded',
-                ),
-              ),
-              const SizedBox(height: 16),
-              SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  trackHeight: 4,
-                  thumbShape: const RoundSliderThumbShape(
-                    enabledThumbRadius: 10,
-                  ),
-                ),
-                child: Slider(
-                  value: _weight,
-                  min: 30,
-                  max: 150,
-                  activeColor: AppColors.cyan,
-                  inactiveColor: Colors.white.withValues(alpha: 0.2),
-                  thumbColor: Colors.white,
-                  onChanged: (value) => setState(() => _weight = value),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildActivityLevelSection() {
-    const activityLevels = {
-      'sedentary': {'label': 'Ít vận động', 'desc': 'Ngồi nhiều, ít tập'},
-      'light': {'label': 'Nhẹ nhàng', 'desc': 'Tập nhẹ 1-3 ngày/tuần'},
-      'moderate': {'label': 'Vừa phải', 'desc': 'Tập vừa 3-5 ngày/tuần'},
-      'active': {'label': 'Tích cực', 'desc': 'Tập mạnh 6-7 ngày/tuần'},
-      'very_active': {
-        'label': 'Rất tích cực',
-        'desc': 'Tập rất mạnh hàng ngày'
-      },
-    };
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'MỨC VẬN ĐỘNG',
-          style: TextStyle(
-            color: Color(0xFF64748B),
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            letterSpacing: 0.5,
-          ),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'THƯỜNG NGÀY',
-          style: TextStyle(
-            color: Color(0xFF64748B),
-            fontSize: 9,
-            fontWeight: FontWeight.w400,
-          ),
-        ),
-        const SizedBox(height: 12),
-        ...activityLevels.entries
-            .map((entry) => _buildActivityOption(
-                entry.key, entry.value['label']!, entry.value['desc']!))
-            .toList(),
-      ],
-    );
-  }
-
-  Widget _buildActivityOption(String value, String label, String desc) {
-    final isSelected = _selectedActivityLevel == value;
-
-    return GestureDetector(
-      onTap: () => setState(() => _selectedActivityLevel = value),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? AppColors.cyan.withValues(alpha: 0.1)
-              : AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected
-                ? AppColors.cyan
-                : Colors.white.withValues(alpha: 0.08),
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: isSelected ? AppColors.cyan : const Color(0xFFDC2626),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: const Icon(
-                Icons.directions_run,
-                color: Colors.white,
-                size: 16,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: isSelected ? AppColors.cyan : Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  Text(
-                    desc,
-                    style: const TextStyle(
-                      color: Color(0xFF64748B),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (isSelected)
-              const Icon(
-                Icons.check_circle,
-                color: AppColors.cyan,
-                size: 20,
-              ),
           ],
         ),
       ),
     );
-  }
-
-  Widget _buildJobTypeSection() {
-    const jobTypes = {
-      'office': {
-        'label': 'Văn phòng',
-        'desc': 'Ngồi bàn chủ yếu',
-        'icon': Icons.computer
-      },
-      'mixed': {
-        'label': 'Hỗn hợp',
-        'desc': 'Vừa ngồi vừa đi',
-        'icon': Icons.work
-      },
-      'outdoor': {
-        'label': 'Ngoài trời',
-        'desc': 'Hoạt động ngoài trời',
-        'icon': Icons.outdoor_grill
-      },
-      'manual': {
-        'label': 'Thể lực',
-        'desc': 'Lao động nặng',
-        'icon': Icons.fitness_center
-      },
-    };
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'LOẠI CÔNG VIỆC',
-          style: TextStyle(
-            color: Color(0xFF64748B),
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            letterSpacing: 0.5,
-          ),
-        ),
-        const SizedBox(height: 12),
-        ...jobTypes.entries
-            .map((entry) => _buildJobTypeOption(
-                entry.key,
-                entry.value['label'] as String,
-                entry.value['desc'] as String,
-                entry.value['icon'] as IconData))
-            .toList(),
-      ],
-    );
-  }
-
-  Widget _buildJobTypeOption(
-      String value, String label, String desc, IconData icon) {
-    final isSelected = _selectedJobType == value;
-
-    return GestureDetector(
-      onTap: () => setState(() => _selectedJobType = value),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? AppColors.cyan.withValues(alpha: 0.1)
-              : AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected
-                ? AppColors.cyan
-                : Colors.white.withValues(alpha: 0.08),
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: isSelected ? AppColors.cyan : const Color(0xFF4B5563),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Icon(
-                icon,
-                color: Colors.white,
-                size: 16,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: isSelected ? AppColors.cyan : Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  Text(
-                    desc,
-                    style: const TextStyle(
-                      color: Color(0xFF64748B),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (isSelected)
-              const Icon(
-                Icons.check_circle,
-                color: AppColors.cyan,
-                size: 20,
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHealthConditionsSection() {
-    const healthOptions = {
-      'none': {'label': 'Không có', 'desc': 'Khỏe mạnh bình thường'},
-      'diabetes': {'label': 'Tiểu đường', 'desc': 'Cần kiểm soát đường huyết'},
-      'hypertension': {'label': 'Cao huyết áp', 'desc': 'Huyết áp cao'},
-      'kidney': {'label': 'Thận', 'desc': 'Vấn đề về thận'},
-      'heart': {'label': 'Tim mạch', 'desc': 'Bệnh tim mạch'},
-      'pregnant': {'label': 'Mang thai', 'desc': 'Đang mang thai'},
-      'lactating': {'label': 'Cho con bú', 'desc': 'Đang cho con bú'},
-    };
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'TÌNH TRẠNG SỨC KHỎE',
-          style: TextStyle(
-            color: Color(0xFF64748B),
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            letterSpacing: 0.5,
-          ),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'CÓ THỂ CHỌN NHIỀU',
-          style: TextStyle(
-            color: Color(0xFF64748B),
-            fontSize: 9,
-            fontWeight: FontWeight.w400,
-          ),
-        ),
-        const SizedBox(height: 12),
-        ...healthOptions.entries
-            .map((entry) => _buildHealthOption(
-                entry.key, entry.value['label']!, entry.value['desc']!))
-            .toList(),
-        if (calculateWaterGoal(
-          gender: _selectedGender,
-          age: _age,
-          weightKg: _weight,
-          activityLevel: _selectedActivityLevel,
-          jobType: _selectedJobType,
-          healthConditions: _healthConditions,
-        ).needsMedicalAdvice)
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFBBF24).withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: const Color(0xFFFBBF24).withValues(alpha: 0.3),
-              ),
-            ),
-            child: const Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.info_outline, color: Color(0xFFFBBF24), size: 18),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Con số mục tiêu chỉ là mức tham khảo chung, không phải giới hạn điều trị. Với bệnh thận hoặc tim mạch, hãy dùng lượng nước bác sĩ của bạn chỉ định.',
-                    style: TextStyle(
-                      color: Color(0xFFFDE68A),
-                      fontSize: 12,
-                      height: 1.45,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildHealthOption(String value, String label, String desc) {
-    final isSelected = _healthConditions.contains(value);
-
-    return GestureDetector(
-      onTap: () {
-        setState(() {
-          if (value == 'none') {
-            // If selecting "none", clear all others
-            _healthConditions = ['none'];
-          } else {
-            // If selecting other condition, remove "none" and toggle this condition
-            if (isSelected) {
-              _healthConditions.remove(value);
-              if (_healthConditions.isEmpty) {
-                _healthConditions = ['none'];
-              }
-            } else {
-              _healthConditions.remove('none');
-              _healthConditions.add(value);
-            }
-          }
-        });
-      },
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? AppColors.cyan.withValues(alpha: 0.1)
-              : AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected
-                ? AppColors.cyan
-                : Colors.white.withValues(alpha: 0.08),
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: isSelected ? AppColors.cyan : const Color(0xFF10B981),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: const Icon(
-                Icons.health_and_safety,
-                color: Colors.white,
-                size: 16,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: isSelected ? AppColors.cyan : Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  Text(
-                    desc,
-                    style: const TextStyle(
-                      color: Color(0xFF64748B),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (isSelected)
-              const Icon(
-                Icons.check_circle,
-                color: AppColors.cyan,
-                size: 20,
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildVeggieIntakeSection() {
-    const veggieOptions = {
-      'low': {'label': 'Ít', 'desc': 'Ít ăn rau củ quả'},
-      'mid': {'label': 'Vừa', 'desc': 'Ăn rau củ quả bình thường'},
-      'high': {'label': 'Nhiều', 'desc': 'Ăn rau củ quả nhiều'},
-    };
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'LƯỢNG RAU CỦ QUẢ',
-          style: TextStyle(
-            color: Color(0xFF64748B),
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            letterSpacing: 0.5,
-          ),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'HÀNG NGÀY',
-          style: TextStyle(
-            color: Color(0xFF64748B),
-            fontSize: 9,
-            fontWeight: FontWeight.w400,
-          ),
-        ),
-        const SizedBox(height: 12),
-        ...veggieOptions.entries
-            .map((entry) => _buildVeggieOption(
-                entry.key, entry.value['label']!, entry.value['desc']!))
-            .toList(),
-      ],
-    );
-  }
-
-  Widget _buildVeggieOption(String value, String label, String desc) {
-    final isSelected = _veggieIntake == value;
-
-    return GestureDetector(
-      onTap: () => setState(() => _veggieIntake = value),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? AppColors.cyan.withValues(alpha: 0.1)
-              : AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isSelected
-                ? AppColors.cyan
-                : Colors.white.withValues(alpha: 0.08),
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: isSelected ? AppColors.cyan : const Color(0xFF059669),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: const Icon(
-                Icons.eco,
-                color: Colors.white,
-                size: 16,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: isSelected ? AppColors.cyan : Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  Text(
-                    desc,
-                    style: const TextStyle(
-                      color: Color(0xFF64748B),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (isSelected)
-              const Icon(
-                Icons.check_circle,
-                color: AppColors.cyan,
-                size: 20,
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCoffeeAlcoholSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'THÓI QUEN HÀNG NGÀY',
-          style: TextStyle(
-            color: Color(0xFF64748B),
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            letterSpacing: 0.5,
-          ),
-        ),
-        const SizedBox(height: 12),
-        _buildCoffeeCounter(),
-        const SizedBox(height: 16),
-        _buildAlcoholCounter(),
-      ],
-    );
-  }
-
-  Widget _buildCoffeeCounter() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF8B4513),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Icon(
-                  Icons.coffee,
-                  color: Colors.white,
-                  size: 16,
-                ),
-              ),
-              const SizedBox(width: 12),
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Cà phê',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  Text(
-                    'Số cốc/ngày',
-                    style: TextStyle(
-                      color: Color(0xFF64748B),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              IconButton(
-                onPressed: _coffeeCupsPerDay > 0
-                    ? () => setState(() => _coffeeCupsPerDay--)
-                    : null,
-                icon: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: _coffeeCupsPerDay > 0
-                        ? AppColors.cyan
-                        : AppColors.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.1),
-                    ),
-                  ),
-                  child: Icon(
-                    Icons.remove,
-                    color: _coffeeCupsPerDay > 0
-                        ? AppColors.background
-                        : AppColors.textSecondary,
-                    size: 16,
-                  ),
-                ),
-              ),
-              Container(
-                width: 40,
-                child: Text(
-                  '$_coffeeCupsPerDay',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              IconButton(
-                onPressed: _coffeeCupsPerDay < 10
-                    ? () => setState(() => _coffeeCupsPerDay++)
-                    : null,
-                icon: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: _coffeeCupsPerDay < 10
-                        ? AppColors.cyan
-                        : AppColors.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.1),
-                    ),
-                  ),
-                  child: Icon(
-                    Icons.add,
-                    color: _coffeeCupsPerDay < 10
-                        ? AppColors.background
-                        : AppColors.textSecondary,
-                    size: 16,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAlcoholCounter() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF7C3AED),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Icon(
-                  Icons.wine_bar,
-                  color: Colors.white,
-                  size: 16,
-                ),
-              ),
-              const SizedBox(width: 12),
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Rượu bia',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  Text(
-                    'Đơn vị/ngày',
-                    style: TextStyle(
-                      color: Color(0xFF64748B),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              IconButton(
-                onPressed: _alcoholUnitsPerDay > 0
-                    ? () => setState(() => _alcoholUnitsPerDay--)
-                    : null,
-                icon: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: _alcoholUnitsPerDay > 0
-                        ? AppColors.cyan
-                        : AppColors.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.1),
-                    ),
-                  ),
-                  child: Icon(
-                    Icons.remove,
-                    color: _alcoholUnitsPerDay > 0
-                        ? AppColors.background
-                        : AppColors.textSecondary,
-                    size: 16,
-                  ),
-                ),
-              ),
-              Container(
-                width: 40,
-                child: Text(
-                  '$_alcoholUnitsPerDay',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              IconButton(
-                onPressed: _alcoholUnitsPerDay < 10
-                    ? () => setState(() => _alcoholUnitsPerDay++)
-                    : null,
-                icon: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: _alcoholUnitsPerDay < 10
-                        ? AppColors.cyan
-                        : AppColors.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.1),
-                    ),
-                  ),
-                  child: Icon(
-                    Icons.add,
-                    color: _alcoholUnitsPerDay < 10
-                        ? AppColors.background
-                        : AppColors.textSecondary,
-                    size: 16,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBottomActions() {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      child: Row(
-        children: [
-          Expanded(
-            child: GestureDetector(
-              onTap: () => Navigator.pop(context),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border:
-                      Border.all(color: Colors.white.withValues(alpha: 0.1)),
-                ),
-                child: const Text(
-                  'Hủy',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: GestureDetector(
-              onTap: _isLoading ? null : _saveChanges,
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                decoration: BoxDecoration(
-                  color: _isLoading
-                      ? AppColors.cyan.withValues(alpha: 0.6)
-                      : AppColors.cyan,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: _isLoading
-                    ? const Center(
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
-                        ),
-                      )
-                    : const Text(
-                        'Lưu thay đổi',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _saveChanges() async {
-    setState(() => _isLoading = true);
-
-    try {
-      // Update via ProfileProvider
-      final profileNotifier = ref.read(profileNotifierProvider.notifier);
-
-      // Call backend API to update body info
-      await profileNotifier.updateBodyInfo(
-        gender: _selectedGender,
-        age: _age.clamp(_minAge, _maxAge),
-        height: _height.round(),
-        weight: _weight,
-        activityLevel: _selectedActivityLevel,
-        jobType: _selectedJobType,
-        healthConditions: _healthConditions,
-        veggieIntake: _veggieIntake,
-        coffeeCupsPerDay: _coffeeCupsPerDay,
-        alcoholUnitsPerDay: _alcoholUnitsPerDay,
-      );
-
-      if (mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Cập nhật thông tin thành công!'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Lỗi cập nhật: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-    }
   }
 }
