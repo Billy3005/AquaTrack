@@ -5,6 +5,7 @@ import '../../data/auth_api.dart';
 import '../../data/auth_repository.dart';
 import '../../data/auth_storage.dart';
 import '../../data/google_signin_service.dart';
+import '../../domain/auth_input.dart';
 import '../../domain/auth_service.dart';
 import '../../domain/entities/user.dart';
 
@@ -265,7 +266,7 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
       state = state.copyWith(
         isAuthenticated: false,
         isLoading: false,
-        error: 'Lỗi đăng nhập: $e',
+        error: authErrorMessage(e),
         clearUser: true,
       );
     }
@@ -313,7 +314,7 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
       state = state.copyWith(
         isAuthenticated: false,
         isLoading: false,
-        error: 'Lỗi đăng nhập Google: $e',
+        error: 'Chưa đăng nhập được bằng Google. Kiểm tra mạng rồi thử lại.',
         clearUser: true,
       );
     }
@@ -360,7 +361,7 @@ class AuthStateNotifier extends StateNotifier<AuthState> {
       state = state.copyWith(
         isAuthenticated: false,
         isLoading: false,
-        error: 'Lỗi đăng ký: $e',
+        error: authErrorMessage(e),
         clearUser: true,
       );
     }

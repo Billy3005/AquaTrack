@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/logger.dart';
+import '../../shared/widgets/ui/ui.dart';
 import 'auth.dart';
+import 'domain/auth_input.dart';
 import 'widgets/auth_widgets.dart';
 
-/// Password Reset (ADR 0006): email → 6-digit code → new password.
+/// Password Reset (ADR 0006): email, then 6-digit code and new password.
 ///
-/// Two steps on one screen. The same flow re-arms a password disabled by
-/// Account Linking and lets a Google-first account add a password.
+/// The same flow re-arms a password disabled by Account Linking and lets a
+/// Google-first account add a password.
 class ForgotPasswordScreen extends ConsumerStatefulWidget {
   const ForgotPasswordScreen({super.key});
 
@@ -22,194 +25,208 @@ class ForgotPasswordScreen extends ConsumerStatefulWidget {
 
 class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
-  final _codeController = TextEditingController();
-  final _passwordController = TextEditingController();
+  final _email = TextEditingController();
+  final _code = TextEditingController();
+  final _password = TextEditingController();
 
-  bool _codeSent = false;
-  bool _isLoading = false;
-  String? _errorMessage;
+  bool _codeStep = false;
+  bool _isSending = false;
+  bool _isResetting = false;
+  String? _error;
+
+  bool get _busy => _isSending || _isResetting;
 
   @override
   void dispose() {
-    _emailController.dispose();
-    _codeController.dispose();
-    _passwordController.dispose();
+    _email.dispose();
+    _code.dispose();
+    _password.dispose();
     super.dispose();
   }
 
   Future<void> _requestCode() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_busy) return;
+    // On the code step this is "send again": the email is already valid.
+    if (!_codeStep && !_formKey.currentState!.validate()) return;
+    final resend = _codeStep;
 
     setState(() {
-      _isLoading = true;
-      _errorMessage = null;
+      _isSending = true;
+      _error = null;
     });
-
     try {
       await ref
           .read(authServiceProvider)
-          .forgotPassword(email: _emailController.text.trim());
-
+          .forgotPassword(email: _email.text.trim());
       if (!mounted) return;
-      setState(() => _codeSent = true);
+      setState(() => _codeStep = true);
+      if (resend) {
+        AppSnackBar.showInfo(
+          context,
+          'Đã yêu cầu mã mới. Hãy dùng mã trong email gần nhất.',
+        );
+      }
     } catch (e) {
       AppLogger.error('ForgotPassword', 'Request failed', e);
-      setState(() {
-        _errorMessage = 'Không gửi được yêu cầu. Kiểm tra kết nối và thử lại.';
-      });
+      if (mounted) setState(() => _error = authErrorMessage(e));
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) setState(() => _isSending = false);
     }
   }
 
   Future<void> _resetPassword() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_busy || !_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
 
     setState(() {
-      _isLoading = true;
-      _errorMessage = null;
+      _isResetting = true;
+      _error = null;
     });
-
     try {
       await ref.read(authServiceProvider).resetPassword(
-            email: _emailController.text.trim(),
-            code: _codeController.text.trim(),
-            newPassword: _passwordController.text,
+            email: _email.text.trim(),
+            code: _code.text.trim(),
+            newPassword: _password.text,
           );
-
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Mật khẩu đã được đặt lại. Hãy đăng nhập.'),
-          backgroundColor: AppColors.success,
-        ),
+      TextInput.finishAutofillContext();
+      AppSnackBar.showSuccess(
+        context,
+        'Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.',
       );
-      context.pop(); // back to login
+      _backToLogin();
     } catch (e) {
       AppLogger.error('ForgotPassword', 'Reset failed', e);
-      setState(() {
-        _errorMessage = 'Mã không đúng hoặc đã hết hạn. Hãy yêu cầu mã mới.';
-      });
+      if (mounted) setState(() => _error = authErrorMessage(e));
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) setState(() => _isResetting = false);
     }
   }
 
+  void _changeEmail() => setState(() {
+        _codeStep = false;
+        _error = null;
+        _code.clear();
+      });
+
+  void _backToLogin() =>
+      context.canPop() ? context.pop() : context.go('/login');
+
   @override
   Widget build(BuildContext context) {
-    return AuthScaffold(
-      hero: const AuthHero(
-        title: 'Quên mật khẩu?',
-        subtitle: 'Nhập email — mã đặt lại sẽ được gửi tới hộp thư của bạn',
-        showBack: true,
+    return PopScope(
+      canPop: !_codeStep,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _changeEmail();
+      },
+      child: AuthScaffold(
+        hero: AuthHero(
+          title: _codeStep ? 'Nhập mã 6 số' : 'Đặt lại mật khẩu',
+          subtitle: _codeStep
+              ? 'Nếu ${_email.text.trim()} đã có tài khoản, mã sẽ tới hộp thư '
+                  'và dùng được trong 10 phút.'
+              : 'Nhập email của tài khoản để nhận mã 6 số.',
+          onBack: _codeStep ? _changeEmail : _backToLogin,
+        ),
+        children: [
+          AuthErrorBanner(message: _error),
+          Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _codeStep ? _codeFields() : _emailFields(),
+            ),
+          ),
+        ],
       ),
-      children: [
-        Form(
-          key: _formKey,
+    );
+  }
+
+  List<Widget> _emailFields() => [
+        AuthTextField(
+          key: const ValueKey('email'),
+          label: 'Email',
+          controller: _email,
+          placeholder: 'ten@gmail.com',
+          keyboardType: TextInputType.emailAddress,
+          autofillHints: const [AutofillHints.email],
+          textInputAction: TextInputAction.done,
+          onSubmitted: _requestCode,
+          validator: validateEmail,
+        ),
+        AppButton.primary(
+          label: 'Gửi mã',
+          expand: true,
+          isLoading: _isSending,
+          onPressed: _busy ? null : _requestCode,
+        ),
+      ];
+
+  List<Widget> _codeFields() => [
+        AuthTextField(
+          key: const ValueKey('code'),
+          label: 'Mã 6 số',
+          controller: _code,
+          keyboardType: TextInputType.number,
+          autofillHints: const [AutofillHints.oneTimeCode],
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(6),
+          ],
+          validator: (value) =>
+              (value ?? '').length == 6 ? null : 'Mã gồm đúng 6 chữ số',
+        ),
+        AuthPasswordField(
+          label: 'Mật khẩu mới',
+          controller: _password,
+          helper: 'Ít nhất 8 ký tự.',
+          autofillHints: const [AutofillHints.newPassword],
+          onSubmitted: _resetPassword,
+          validator: validateNewPassword,
+        ),
+        AppButton.primary(
+          label: 'Đổi mật khẩu',
+          expand: true,
+          isLoading: _isResetting,
+          onPressed: _busy ? null : _resetPassword,
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        // Names a fallback on purpose. Transactional email needs a sending
+        // domain the project does not own yet, so the code may never arrive;
+        // "check your spam folder" alone would leave people stuck.
+        AppSurface(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AuthErrorBanner(message: _errorMessage),
-              AuthTextField(
-                label: 'Email',
-                controller: _emailController,
-                placeholder: 'ban@vidu.com',
-                icon: Icons.email_outlined,
-                keyboardType: TextInputType.emailAddress,
-                autofillHints: const [AutofillHints.email],
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return 'Vui lòng nhập email';
-                  }
-                  if (!RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(value.trim())) {
-                    return 'Email không hợp lệ';
-                  }
-                  return null;
-                },
+              const Text('Không thấy mã?', style: AppTextStyles.titleMedium),
+              const SizedBox(height: AppSpacing.xs),
+              const Text(
+                'Xem cả mục thư rác. Nếu bạn từng đăng nhập bằng Google, hãy '
+                'quay lại và chọn "Tiếp tục với Google", không cần mật khẩu.',
+                style: AppTextStyles.bodyMedium,
               ),
-              if (_codeSent) ...[
-                Container(
-                  margin: const EdgeInsets.only(bottom: 14),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.glow.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  // The banner names a fallback on purpose. Transactional email
-                  // needs an authenticated sending domain the project does not
-                  // own yet, so the code may not arrive at all — and a screen
-                  // that only says "check your spam folder" would leave the user
-                  // waiting forever with nothing else to try.
-                  child: Text(
-                    'Nếu email tồn tại, mã 6 số đã được gửi '
-                    '(hiệu lực 10 phút). Kiểm tra cả mục Spam nhé.\n\n'
-                    'Chưa nhận được sau vài phút? Nếu bạn từng đăng nhập bằng '
-                    'Google thì hãy dùng nút "Đăng nhập với Google" — không cần '
-                    'mật khẩu. Hoặc liên hệ email hỗ trợ ở trang ứng dụng trên '
-                    'Google Play để được cấp mã trực tiếp.',
-                    style: AppTextStyles.bodySmall.copyWith(
-                      color: AppColors.textBright,
-                    ),
-                  ),
-                ),
-                AuthTextField(
-                  label: 'Mã xác nhận',
-                  controller: _codeController,
-                  placeholder: '6 chữ số trong email',
-                  icon: Icons.pin_outlined,
-                  keyboardType: TextInputType.number,
-                  validator: (value) {
-                    final code = value?.trim() ?? '';
-                    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
-                      return 'Mã gồm đúng 6 chữ số';
-                    }
-                    return null;
-                  },
-                ),
-                AuthTextField(
-                  label: 'Mật khẩu mới',
-                  controller: _passwordController,
-                  placeholder: 'Ít nhất 8 ký tự',
-                  icon: Icons.lock_outlined,
-                  obscureText: true,
-                  autofillHints: const [AutofillHints.newPassword],
-                  textInputAction: TextInputAction.done,
-                  onFieldSubmitted: (_) => _isLoading ? null : _resetPassword(),
-                  validator: (value) {
-                    if (value == null || value.length < 8) {
-                      return 'Mật khẩu mới phải có ít nhất 8 ký tự';
-                    }
-                    return null;
-                  },
-                ),
-              ],
-              const SizedBox(height: 8),
-              AuthPrimaryButton(
-                label: _codeSent ? 'Đặt lại mật khẩu' : 'Gửi mã',
-                loading: _isLoading,
-                onPressed: _isLoading
-                    ? null
-                    : (_codeSent ? _resetPassword : _requestCode),
+              const SizedBox(height: AppSpacing.xs),
+              const Text(
+                'Vẫn chưa được thì nhắn tới email hỗ trợ trên trang Wafubi ở '
+                'Google Play để được cấp mã.',
+                style: AppTextStyles.bodyMedium,
               ),
-              if (_codeSent)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: TextButton(
-                    onPressed: _isLoading ? null : _requestCode,
-                    child: Text(
-                      'Gửi lại mã',
-                      style: AppTextStyles.labelMedium.copyWith(
-                        color: AppColors.cyanLight,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+              const SizedBox(height: AppSpacing.xs),
+              Wrap(
+                children: [
+                  AppButton.text(
+                    label: 'Gửi lại mã',
+                    isLoading: _isSending,
+                    onPressed: _busy ? null : _requestCode,
                   ),
-                ),
+                  AppButton.text(
+                    label: 'Đổi email',
+                    onPressed: _busy ? null : _changeEmail,
+                  ),
+                ],
+              ),
             ],
           ),
         ),
-      ],
-    );
-  }
+      ];
 }
