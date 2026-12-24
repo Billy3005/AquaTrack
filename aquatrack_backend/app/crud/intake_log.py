@@ -13,9 +13,9 @@ from app.core.time_utils import (
     utc_bounds_for_local_range,
 )
 from app.crud.base import CRUDBase
+from app.crud.user import lock_user
 from app.models.daily_summary import DailySummary
 from app.models.intake_log import IntakeLog
-from app.models.user import User
 from app.schemas.intake_log import (
     HYDRATION_FACTORS,
     IntakeLogCreate,
@@ -308,7 +308,7 @@ def recompute_daily_summary(db: Session, user, target_day: date) -> DailySummary
     daily_goal = (user.daily_goal_ml if user else None) or 2000
     # Drinks saved at the same moment take turns here. Otherwise each one finds
     # no summary for the day and adds its own.
-    db.query(User.id).filter(User.id == user.id).with_for_update(key_share=True).one()
+    lock_user(db, user.id)
     stats = intake_log_crud.get_daily_stats(db, user.id, target_day, tz_name=tz_name)
 
     total_volume = stats["total_volume_ml"]

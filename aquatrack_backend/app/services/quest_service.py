@@ -22,6 +22,7 @@ from app.core.time_utils import (
     resolve_tz,
     to_utc,
 )
+from app.crud.user import lock_user
 from app.models import (
     Conversation,
     DailySummary,
@@ -533,6 +534,7 @@ def claim_quest(
     if not _is_done(db, user, qdef, window):
         raise QuestNotDone(quest_id)
 
+    user = lock_user(db, user.id)
     existing = (
         db.query(QuestClaim)
         .filter(

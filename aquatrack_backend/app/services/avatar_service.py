@@ -17,6 +17,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from app.crud.user import lock_user
 from app.models.user import User
 
 DEFAULT_AVATAR_ID = "giot_nuoc"
@@ -102,16 +103,7 @@ class AvatarService:
         if spec.coin_price is None:
             raise AvatarPurchaseError("Avatar này không mua bằng xu")
 
-        # Purchases sent together must queue up: lock the row and re-read it, so
-        # the checks below never run on a balance someone else already spent.
-        db.flush()
-        user = (
-            db.query(User)
-            .filter(User.id == user.id)
-            .populate_existing()
-            .with_for_update(key_share=True)
-            .one()
-        )
+        user = lock_user(db, user.id)
         if AvatarService.is_owned(user, avatar_id):
             raise AvatarPurchaseError("Bạn đã sở hữu avatar này")
         if (user.coins or 0) < spec.coin_price:

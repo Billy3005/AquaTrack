@@ -79,6 +79,13 @@ def reconcile_level_coins(db, user, total_xp: int) -> int:
     if current_level <= granted_to:
         return 0
 
+    from app.crud.user import lock_user  # local: crud imports this module's peers
+
+    user = lock_user(db, user.id)
+    granted_to = user.coins_granted_up_to_level or 1
+    if current_level <= granted_to:
+        return 0  # another request paid these levels while we waited
+
     awarded = level_up_coins(granted_to, current_level)
     user.coins = (user.coins or 0) + awarded
     user.coins_granted_up_to_level = current_level

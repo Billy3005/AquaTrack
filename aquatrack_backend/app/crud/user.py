@@ -10,6 +10,23 @@ from app.models.user import User
 from app.schemas.user import UserCreate, UserUpdate
 
 
+def lock_user(db: Session, user_id: str) -> Optional[User]:
+    """Take the user's row and re-read it before changing coins, XP or items.
+
+    Requests sent together (a double tap, two phones) queue up here, so each one
+    checks and changes the balance the previous one left. Held until commit.
+    NO KEY UPDATE, so rows that merely point at the user are not blocked.
+    """
+    db.flush()  # keep unsaved changes: the re-read below overwrites the object
+    return (
+        db.query(User)
+        .filter(User.id == user_id)
+        .populate_existing()
+        .with_for_update(key_share=True)
+        .one_or_none()
+    )
+
+
 class CRUDUser(CRUDBase[User, UserCreate, UserUpdate]):
     """CRUD operations for User model"""
 
