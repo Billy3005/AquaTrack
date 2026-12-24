@@ -13,8 +13,11 @@ import asyncio
 import io
 import json
 import os
+import threading
+import time
 from types import SimpleNamespace
 
+import pytest
 from PIL import Image
 
 from app.core.config import settings
@@ -31,13 +34,16 @@ def make_image_bytes(width=800, height=1200, fmt="JPEG"):
 
 
 class FakeMessages:
-    def __init__(self, payload=None, error=None):
+    def __init__(self, payload=None, error=None, delay=0.0):
         self.payload = payload
         self.error = error
+        self.delay = delay
         self.calls = []
 
     def create(self, **kwargs):
         self.calls.append(kwargs)
+        if self.delay:
+            time.sleep(self.delay)
         if self.error is not None:
             raise self.error
         block = SimpleNamespace(type="text", text=json.dumps(self.payload))
@@ -45,8 +51,8 @@ class FakeMessages:
 
 
 class FakeClient:
-    def __init__(self, payload=None, error=None):
-        self.messages = FakeMessages(payload=payload, error=error)
+    def __init__(self, payload=None, error=None, delay=0.0):
+        self.messages = FakeMessages(payload=payload, error=error, delay=delay)
 
 
 GOOD_PAYLOAD = {
@@ -160,3 +166,94 @@ def test_user_correction_updates_record(db, user, tmp_path, monkeypatch):
     assert updated.user_corrected_volume_ml == 300
     assert updated.is_validated is True
     assert updated.final_volume_ml == 300
+
+
+def test_event_loop_stays_responsive_during_slow_inference(db, user):
+    service = VisionService(client=FakeClient(payload=GOOD_PAYLOAD, delay=0.25))
+    image = make_image_bytes()
+
+    async def _run():
+        started = time.monotonic()
+
+        async def probe():
+            await asyncio.sleep(0.02)
+            return time.monotonic() - started
+
+        return await asyncio.gather(
+            service.estimate_volume_from_image(
+                image_data=image,
+                user_id=user.id,
+                db=db,
+                save_to_history=False,
+            ),
+            probe(),
+        )
+
+    result, probe_elapsed = asyncio.run(_run())
+    assert result.estimated_volume_ml == 520
+    # Old synchronous path froze the loop for >= 0.25s before probe could wake.
+    assert probe_elapsed < 0.15
+
+
+def test_save_image_off_loop_and_db_on_loop_thread(db, user, monkeypatch):
+    service = VisionService(client=FakeClient(payload=GOOD_PAYLOAD))
+    image = make_image_bytes()
+    threads = {}
+
+    def slow_save_image(jpeg_data, user_id):
+        threads["save_image"] = threading.get_ident()
+        time.sleep(0.25)
+        return f"scans/{user_id}/fake.jpg"
+
+    real_create = scan_history_crud.create_with_user
+
+    def tracked_create(*args, **kwargs):
+        threads["db"] = threading.get_ident()
+        return real_create(*args, **kwargs)
+
+    monkeypatch.setattr(service, "_save_image", slow_save_image)
+    monkeypatch.setattr(scan_history_crud, "create_with_user", tracked_create)
+
+    async def _run():
+        threads["loop"] = threading.get_ident()
+        started = time.monotonic()
+
+        async def probe():
+            await asyncio.sleep(0.02)
+            return time.monotonic() - started
+
+        return await asyncio.gather(
+            service.estimate_volume_from_image(
+                image_data=image,
+                user_id=user.id,
+                db=db,
+                save_to_history=True,
+            ),
+            probe(),
+        )
+
+    result, probe_elapsed = asyncio.run(_run())
+    assert result.scan_id is not None
+    assert probe_elapsed < 0.15
+    assert threads["save_image"] != threads["loop"]
+    assert threads["db"] == threads["loop"]
+
+
+def test_invalid_image_still_raises_value_error(db, user):
+    service = VisionService(client=FakeClient(payload=GOOD_PAYLOAD))
+    with pytest.raises(ValueError, match="Invalid image format"):
+        estimate(service, db, user, image=b"not-an-image", save=False)
+
+
+def test_failed_image_write_does_not_fail_scan(db, user, monkeypatch):
+    def boom(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "makedirs", boom)
+    service = VisionService(client=FakeClient(payload=GOOD_PAYLOAD))
+    result = estimate(service, db, user, save=True)
+
+    assert result.scan_id is not None
+    record = scan_history_crud.get(db, id=result.scan_id)
+    assert record is not None
+    assert record.image_path is None

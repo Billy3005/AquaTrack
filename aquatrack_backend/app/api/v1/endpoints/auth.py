@@ -348,35 +348,6 @@ async def logout(
     return {"message": "Successfully logged out"}
 
 
-@router.get("/debug-user/{user_email}")
-async def debug_user_data(user_email: str, db: Session = Depends(get_db)):
-    """
-    Debug endpoint to check user data including body information
-    """
-    user = user_crud.get_by_email(db, email=user_email)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
-        )
-
-    return {
-        "id": user.id,
-        "email": user.email,
-        "username": user.username,
-        "full_name": user.full_name,
-        "gender": user.gender,
-        "age": user.age,
-        "height": user.height,
-        "weight": user.weight,
-        "activity_level": user.activity_level,
-        "job_type": user.job_type,
-        "health_conditions": user.health_conditions,
-        "coffee_cups_per_day": user.coffee_cups_per_day,
-        "alcohol_units_per_day": user.alcohol_units_per_day,
-        "profile_complete": user.profile_complete,
-    }
-
-
 @router.post("/deactivate")
 async def deactivate_account(
     current_user_id: str = Depends(get_current_user_id), db: Session = Depends(get_db)

@@ -1,7 +1,25 @@
 from datetime import datetime
-from typing import Optional
+from typing import Dict, Optional
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator
+
+# Single source of truth for accepted liquid types and their hydration factors.
+# Imported by create/update code paths so validation and math cannot drift.
+HYDRATION_FACTORS: Dict[str, float] = {
+    "water": 1.0,
+    "tea": 0.85,
+    "coffee": 0.8,
+    "juice": 0.7,
+    "smoothie": 0.9,
+    "sports_drink": 0.9,
+    "other": 0.75,
+}
+
+
+def _validate_liquid_type(value: str) -> str:
+    if value not in HYDRATION_FACTORS:
+        raise ValueError(f'Liquid type must be one of: {", ".join(HYDRATION_FACTORS)}')
+    return value
 
 
 class IntakeLogCreate(BaseModel):
@@ -14,12 +32,10 @@ class IntakeLogCreate(BaseModel):
     mood_before: Optional[str] = Field(None, max_length=20)
     source: str = Field("manual", max_length=20)
 
-    @validator("liquid_type")
-    def validate_liquid_type(cls, v):
-        allowed_types = ["water", "tea", "coffee", "juice", "sports_drink", "other"]
-        if v not in allowed_types:
-            raise ValueError(f'Liquid type must be one of: {", ".join(allowed_types)}')
-        return v
+    @field_validator("liquid_type")
+    @classmethod
+    def validate_liquid_type(cls, v: str) -> str:
+        return _validate_liquid_type(v)
 
 
 class IntakeLogUpdate(BaseModel):
@@ -30,6 +46,13 @@ class IntakeLogUpdate(BaseModel):
     temperature: Optional[str] = Field(None, pattern="^(cold|room|warm|hot)$")
     location: Optional[str] = Field(None, max_length=50)
     mood_after: Optional[str] = Field(None, max_length=20)
+
+    @field_validator("liquid_type")
+    @classmethod
+    def validate_liquid_type(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        return _validate_liquid_type(v)
 
 
 class IntakeLogResponse(BaseModel):

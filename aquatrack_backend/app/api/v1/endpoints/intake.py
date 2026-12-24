@@ -11,7 +11,12 @@ from app.core.security import get_current_user_id
 from app.crud.intake_log import intake_log_crud
 from app.models.daily_summary import DailySummary
 from app.models.intake_log import IntakeLog
-from app.schemas.intake_log import IntakeLogCreate, IntakeLogResponse, IntakeLogUpdate
+from app.schemas.intake_log import (
+    HYDRATION_FACTORS,
+    IntakeLogCreate,
+    IntakeLogResponse,
+    IntakeLogUpdate,
+)
 
 
 # Response schemas
@@ -404,16 +409,7 @@ async def update_intake_log(
         new_volume = update_data.get("volume_ml", intake_log.volume_ml)
         new_liquid_type = update_data.get("liquid_type", intake_log.liquid_type)
 
-        hydration_factors = {
-            "water": 1.0,
-            "tea": 0.85,
-            "coffee": 0.8,
-            "juice": 0.7,
-            "sports_drink": 0.9,
-            "other": 0.75,
-        }
-
-        hydration_factor = hydration_factors.get(new_liquid_type, 0.75)
+        hydration_factor = HYDRATION_FACTORS.get(new_liquid_type, 0.75)
         effective_volume = int(new_volume * hydration_factor)
         base_xp = max(1, new_volume // 100)
 

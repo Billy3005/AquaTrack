@@ -6,7 +6,11 @@ from sqlalchemy.orm import Session
 
 from app.crud.base import CRUDBase
 from app.models.intake_log import IntakeLog
-from app.schemas.intake_log import IntakeLogCreate, IntakeLogUpdate
+from app.schemas.intake_log import (
+    HYDRATION_FACTORS,
+    IntakeLogCreate,
+    IntakeLogUpdate,
+)
 
 
 class CRUDIntakeLog(CRUDBase[IntakeLog, IntakeLogCreate, IntakeLogUpdate]):
@@ -17,16 +21,7 @@ class CRUDIntakeLog(CRUDBase[IntakeLog, IntakeLogCreate, IntakeLogUpdate]):
     ) -> IntakeLog:
         """Create new intake log with server-side calculations"""
         # Calculate hydration factor based on liquid type
-        hydration_factors = {
-            "water": 1.0,
-            "tea": 0.85,
-            "coffee": 0.8,
-            "juice": 0.7,
-            "sports_drink": 0.9,
-            "other": 0.75,
-        }
-
-        hydration_factor = hydration_factors.get(obj_in.liquid_type, 0.75)
+        hydration_factor = HYDRATION_FACTORS.get(obj_in.liquid_type, 0.75)
         effective_volume = int(obj_in.volume_ml * hydration_factor)
 
         # Flat 20 XP per log, capped at 200 XP per calendar day.

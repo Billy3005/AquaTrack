@@ -10,6 +10,7 @@ user-corrected scans are the training dataset for the hybrid phase. Fallback
 results (API failure) are never persisted so they cannot poison that dataset.
 """
 
+import asyncio
 import base64
 import json
 import logging
@@ -125,12 +126,14 @@ class VisionService:
         """
         started = time.monotonic()
 
-        # Resize once; the same JPEG bytes go to the API and to disk
-        jpeg_data = self._preprocess_image(image_data)
+        # Resize once; the same JPEG bytes go to the API and to disk.
+        # PIL decode/resize and the sync Anthropic client block, so run them off
+        # the event loop.
+        jpeg_data = await asyncio.to_thread(self._preprocess_image, image_data)
 
         try:
-            label, capacity, fill_level, liquid_type, confidence = self._run_inference(
-                jpeg_data
+            label, capacity, fill_level, liquid_type, confidence = (
+                await asyncio.to_thread(self._run_inference, jpeg_data)
             )
         except Exception:
             logger.exception(
@@ -142,7 +145,7 @@ class VisionService:
 
         scan_id = None
         if save_to_history:
-            scan_id = self._save_to_history(
+            scan_id = await self._save_to_history(
                 db=db,
                 user_id=user_id,
                 jpeg_data=jpeg_data,
@@ -228,7 +231,7 @@ class VisionService:
 
         return label, capacity, fill_level, liquid_type, confidence
 
-    def _save_to_history(
+    async def _save_to_history(
         self,
         db: Session,
         user_id: str,
@@ -241,7 +244,9 @@ class VisionService:
         estimated_volume_ml: int,
     ) -> str:
         """Persist the scan and its image (training data for the hybrid phase)"""
-        image_path = self._save_image(jpeg_data, user_id)
+        # R2 upload / disk write blocks; keep the SQLAlchemy Session on the
+        # event-loop thread.
+        image_path = await asyncio.to_thread(self._save_image, jpeg_data, user_id)
 
         scan_record = scan_history_crud.create_with_user(
             db=db,

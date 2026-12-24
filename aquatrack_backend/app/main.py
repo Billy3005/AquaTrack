@@ -4,10 +4,11 @@ import time
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.deps import require_cap
 from app.api.v1 import api_router
 from app.core.config import settings
 from app.core.database import init_db
@@ -101,6 +102,7 @@ app = FastAPI(
     lifespan=lifespan,
     docs_url="/docs" if settings.ENVIRONMENT == "development" else None,
     redoc_url="/redoc" if settings.ENVIRONMENT == "development" else None,
+    openapi_url="/openapi.json" if settings.ENVIRONMENT == "development" else None,
 )
 
 # Performance monitoring middleware
@@ -167,7 +169,11 @@ async def health_check():
     }
 
 
-@app.get("/health/detailed", response_class=JSONResponse)
+@app.get(
+    "/health/detailed",
+    response_class=JSONResponse,
+    dependencies=[Depends(require_cap("data.view"))],
+)
 async def detailed_health_check():
     """Comprehensive health check with system metrics"""
     if not settings.ENABLE_MONITORING:
@@ -177,7 +183,11 @@ async def detailed_health_check():
     return health_data
 
 
-@app.get("/metrics", response_class=JSONResponse)
+@app.get(
+    "/metrics",
+    response_class=JSONResponse,
+    dependencies=[Depends(require_cap("data.view"))],
+)
 async def get_metrics():
     """Get application metrics"""
     if not settings.ENABLE_MONITORING:

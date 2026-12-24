@@ -35,7 +35,15 @@ mcp = FastMCP("Wafubi")
 API_BASE = os.environ.get("AQUATRACK_API_BASE_URL", "http://localhost:8000").rstrip("/")
 
 # Accepted drink types (matches the backend's IntakeLogCreate validator).
-_LIQUID_TYPES = ("water", "tea", "coffee", "juice", "sports_drink", "other")
+_LIQUID_TYPES = (
+    "water",
+    "tea",
+    "coffee",
+    "juice",
+    "smoothie",
+    "sports_drink",
+    "other",
+)
 
 
 class ToolError(Exception):
@@ -124,8 +132,9 @@ def log_water(volume_ml: int, liquid_type: str = "water") -> dict:
     """Log a drink the user just had, then return their updated daily progress.
 
     `volume_ml` is the physical volume in millilitres (1-2000). `liquid_type`
-    is one of: water, tea, coffee, juice, sports_drink, other — the hydration
-    factor is applied server-side, so pass the real volume, not an adjusted one.
+    is one of: water, tea, coffee, juice, smoothie, sports_drink, other — the
+    hydration factor is applied server-side, so pass the real volume, not an
+    adjusted one.
 
     This TAKES AN ACTION on the user's behalf — only call it when the user
     actually drank something (or confirmed a Smart Scan result), never to
