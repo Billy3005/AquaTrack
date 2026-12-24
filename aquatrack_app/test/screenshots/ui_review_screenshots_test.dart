@@ -317,9 +317,8 @@ void main() {
       tester,
       filename: 'home_large_goal_412x915.png',
       child: buildHomeHarness(
-        summaryLoader: () async =>
-            buildSummary(currentMl: 12500, goalMl: 15000),
-        userStats: buildUserStats(goalMl: 15000),
+        summaryLoader: () async => buildSummary(currentMl: 4200, goalMl: 5000),
+        userStats: buildUserStats(goalMl: 5000),
         disableAnimations: true,
       ),
     );
