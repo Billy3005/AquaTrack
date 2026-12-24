@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'core/di/app_providers.dart';
+import 'core/error/crash_reporter.dart';
 import 'core/error/error_handler.dart';
 import 'shared/storage/hive_storage_service.dart';
 import 'core/theme/app_theme.dart';
@@ -20,6 +21,9 @@ Future<void> main() async {
 
   // Initialize global error handling
   AppErrorHandler.initialize();
+
+  // After our own handlers: Sentry wraps them and still calls them.
+  await CrashReporter.initialize();
 
   // Set production error widget
   if (kReleaseMode) {

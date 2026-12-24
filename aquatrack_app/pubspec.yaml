@@ -41,6 +41,8 @@ dependencies:
   freezed_annotation: ^2.4.1
   json_annotation: ^4.8.1
   share_plus: ^7.2.2
+  # 10.x needs Flutter 3.44; 9.30.2 is the last line that supports ours.
+  sentry_flutter: ^9.30.2
 
 dev_dependencies:
   flutter_test:

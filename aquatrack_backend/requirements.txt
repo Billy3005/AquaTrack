@@ -29,6 +29,7 @@ boto3==1.35.49
 
 # Production Features
 psutil==5.9.6  # System monitoring
+sentry-sdk==3.1.0  # Crash reporting; see app/core/crash_reporting.py
 jinja2==3.1.6  # Email templates
 
 # Utils

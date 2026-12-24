@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from app.api.deps import require_cap
 from app.api.v1 import api_router
 from app.core.config import settings
+from app.core.crash_reporting import init_crash_reporting
 from app.core.database import init_db
 from app.core.monitoring import (
     HealthChecker,
@@ -49,6 +50,9 @@ def _force_utf8_console() -> None:
 
 
 _force_utf8_console()
+
+# Before the app is built, so the framework hooks are in place.
+init_crash_reporting()
 
 # Background task references for cleanup
 background_tasks = []

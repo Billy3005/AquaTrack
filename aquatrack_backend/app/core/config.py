@@ -174,6 +174,10 @@ class Settings(BaseSettings):
     HEALTH_CHECK_INTERVAL_SECONDS: int = 60
     LOG_LEVEL: str = "INFO"
 
+    # Crash reporting (Sentry). Empty means off, so development stays quiet.
+    SENTRY_DSN: str = ""
+    SENTRY_RELEASE: str = ""  # e.g. a commit hash; optional
+
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", case_sensitive=True
     )

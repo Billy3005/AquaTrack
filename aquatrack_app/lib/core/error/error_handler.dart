@@ -4,8 +4,12 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../theme/app_colors.dart';
+import '../theme/app_spacing.dart';
+import '../theme/app_text_styles.dart';
 import '../utils/logger.dart';
 import 'app_exceptions.dart';
+import 'crash_reporter.dart';
 
 /// Global error handler for production app
 class AppErrorHandler {
@@ -33,7 +37,6 @@ class AppErrorHandler {
   }
 
   static void _logError(Object error, StackTrace? stack, Object? context) {
-    // TODO: Integrate with crash reporting service (Firebase Crashlytics, Sentry)
     AppLogger.error('AppErrorHandler', 'Global error: $context', error);
   }
 
@@ -44,11 +47,13 @@ class AppErrorHandler {
     StackTrace? stack,
   ) {
     _logError(error, stack, 'Provider: $provider');
+    CrashReporter.report(error, stack);
   }
 
   /// Handle and log API errors
   static void handleApiError(String endpoint, Object error, StackTrace? stack) {
     _logError(error, stack, 'API Endpoint: $endpoint');
+    CrashReporter.report(error, stack);
   }
 
   /// Show user-friendly error dialog
@@ -393,7 +398,10 @@ class ErrorHandler {
   }
 }
 
-/// Error widget cho production builds
+/// Shown in place of a widget that failed to build in release.
+///
+/// It can replace anything from a small label to the whole app, so it relies
+/// on no Scaffold, theme or text direction from its parents.
 class ProductionErrorWidget extends StatelessWidget {
   final FlutterErrorDetails errorDetails;
 
@@ -401,35 +409,24 @@ class ProductionErrorWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.grey.shade900,
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.error_outline, color: Colors.red, size: 64),
-            const SizedBox(height: 16),
-            const Text(
-              'Ứng dụng gặp lỗi',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: ColoredBox(
+        color: AppColors.background,
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Text(
+              'Phần này đang bị lỗi. Bạn hãy đóng hẳn ứng dụng rồi mở lại.',
+              textAlign: TextAlign.center,
+              style: AppTextStyles.bodyMedium.copyWith(
+                color: AppColors.textSecondary,
+                decoration: TextDecoration.none,
               ),
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Vui lòng khởi động lại ứng dụng',
-              style: TextStyle(color: Colors.white70),
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              onPressed: () {
-                // TODO: Implement app restart logic
-              },
-              child: const Text('Khởi động lại'),
-            ),
-          ],
+          ),
         ),
       ),
     );
