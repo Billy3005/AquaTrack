@@ -75,7 +75,8 @@ Khi ứng dụng hoặc máy chủ gặp lỗi, một báo cáo kỹ thuật đ�
 dịch vụ **Sentry** để chúng tôi tìm và sửa lỗi. Báo cáo gồm:
 
 - Loại lỗi và vị trí lỗi trong mã nguồn, thời điểm xảy ra
-- Phiên bản ứng dụng, dòng máy, phiên bản Android và tình trạng máy lúc đó
+- Phiên bản ứng dụng, dòng máy, phiên bản Android, ngôn ngữ, múi giờ và tình
+  trạng máy lúc đó
   (ví dụ bộ nhớ còn trống)
 - Một mã cài đặt ngẫu nhiên, để biết một lỗi ảnh hưởng tới bao nhiêu máy
 
