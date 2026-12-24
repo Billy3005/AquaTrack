@@ -101,6 +101,17 @@ class AvatarService:
             raise AvatarPurchaseError("Avatar không tồn tại")
         if spec.coin_price is None:
             raise AvatarPurchaseError("Avatar này không mua bằng xu")
+
+        # Purchases sent together must queue up: lock the row and re-read it, so
+        # the checks below never run on a balance someone else already spent.
+        db.flush()
+        user = (
+            db.query(User)
+            .filter(User.id == user.id)
+            .populate_existing()
+            .with_for_update()
+            .one()
+        )
         if AvatarService.is_owned(user, avatar_id):
             raise AvatarPurchaseError("Bạn đã sở hữu avatar này")
         if (user.coins or 0) < spec.coin_price:
