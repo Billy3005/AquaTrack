@@ -142,10 +142,9 @@ StatsData buildStatsData({
   final totalLogs = goals.dailyData.fold<int>(0, (sum, d) => sum + d.logCount);
   final completion = goals.goalInfo.achievementRatePercentage / 100.0;
 
-  final avg = goals.averages['average_daily_intake_ml'] ??
-      (chartData.isEmpty
-          ? 0.0
-          : chartData.fold(0.0, (s, p) => s + p.value) / chartData.length);
+  // Worked out by the server over the days that have a drink, so it always
+  // matches the number quoted in the insights.
+  final avg = goals.averages['average_daily_intake_ml'] ?? 0.0;
 
   final breakdown = liquids?.breakdown ?? const <LiquidTypeBreakdown>[];
   String topType = 'water';

@@ -429,6 +429,7 @@ class _SmartScanScreenState extends ConsumerState<SmartScanScreen>
                 child: Padding(
                   padding: const EdgeInsets.all(AppSpacing.sm),
                   child: Semantics(
+                    container: true,
                     button: true,
                     label: 'Đóng màn hình quét',
                     child: Material(

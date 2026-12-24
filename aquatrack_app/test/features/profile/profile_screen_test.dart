@@ -203,6 +203,7 @@ Widget _buildProfileHarness({
   ),
   double textScale = 1.0,
   bool disableAnimations = true,
+  bool openReminders = false,
 }) {
   return ProviderScope(
     overrides: [
@@ -228,7 +229,7 @@ Widget _buildProfileHarness({
           child: child!,
         );
       },
-      home: const ProfileScreenRedesign(),
+      home: ProfileScreenRedesign(openReminders: openReminders),
     ),
   );
 }
@@ -320,6 +321,27 @@ void main() {
     await tester.tap(find.text('Xem cách tính'));
     await tester.pumpAndSettle();
     expect(find.textContaining('ml'), findsWidgets);
+  });
+
+  testWidgets('asked for the reminders, it opens at the schedule', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _buildProfileHarness(
+        profileNotifier: _StubProfileNotifier(buildLoadedProfileState()),
+        openReminders: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Lịch nhắc nhở')).dy, lessThan(120));
+
+    // Only once: afterwards the page scrolls and refreshes like any other.
+    await tester.drag(
+      find.byType(SingleChildScrollView).first,
+      const Offset(0, 2000),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Hồ sơ').hitTestable(), findsOneWidget);
   });
 
   testWidgets('XP is the server\'s progress inside the level, or left out',

@@ -135,6 +135,7 @@ class _LevelScreenRedesignState extends ConsumerState<LevelScreenRedesign> {
                       runSpacing: AppSpacing.xs,
                       children: [
                         Semantics(
+                          container: true,
                           header: true,
                           child: const Text(
                             'Cấp độ',

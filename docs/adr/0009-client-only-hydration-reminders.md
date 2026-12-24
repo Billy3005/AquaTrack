@@ -28,7 +28,8 @@ Implement the Hydration Schedule as **client-only local notifications**. The sch
 is stored on-device (Hive `app_settings`) and fires via `flutter_local_notifications`
 with `matchDateTimeComponents: time` for daily repeat. The backend is **not** involved.
 
-Timing is **inexact** (OS may drift a few minutes) to avoid the Android 12+
+Timing is **inexact** (Android may deliver up to an hour late while the phone is
+idle, seen as a `window=+1h` on the scheduled alarms) to avoid the Android 12+
 `SCHEDULE_EXACT_ALARM` permission and Doze edge cases — second-level precision is
 unnecessary for hydration nudges.
 
@@ -43,7 +44,8 @@ unnecessary for hydration nudges.
 - Schedule lives on one device — no cross-device sync. A future multi-device need
   requires adding a backend model + sync (the reason this is recorded: a future
   reader will otherwise wonder why reminders are not on the server).
-- Inexact timing can drift a few minutes; acceptable for this use case.
+- Inexact timing can be late by up to an hour on an idle phone. Never promise
+  "đúng giờ" in the UI.
 - Notifications depend on the OS honoring scheduled local notifications (vendor
   battery savers may delay them).
 

@@ -178,6 +178,7 @@ class _AppLevelBarState extends State<AppLevelBar> {
     }
 
     return Semantics(
+      container: true,
       button: true,
       label: semanticText,
       child: ConstrainedBox(

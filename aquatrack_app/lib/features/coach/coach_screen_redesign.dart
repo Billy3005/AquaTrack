@@ -10,6 +10,7 @@ import '../../shared/utils/friendly_error.dart';
 import '../../shared/widgets/ui/ui.dart';
 import '../home/providers/home_provider.dart';
 import '../home/widgets/home_formatters.dart';
+import '../profile/profile_screen_redesign.dart' show kProfileRemindersRoute;
 import 'models/chat_message.dart';
 import 'providers/coach_chat_provider.dart';
 
@@ -106,7 +107,7 @@ class _CoachScreenRedesignState extends ConsumerState<CoachScreenRedesign> {
         _navigate('/stats');
         break;
       case CoachQuickReplyKind.openReminders:
-        _navigate('/profile');
+        _navigate(kProfileRemindersRoute);
         break;
       case CoachQuickReplyKind.openBody:
         _navigate('/body');
@@ -424,6 +425,7 @@ class _CoachScreenRedesignState extends ConsumerState<CoachScreenRedesign> {
               ),
               const SizedBox(width: AppSpacing.xs),
               Semantics(
+                container: true,
                 button: true,
                 enabled: canSend,
                 label: 'Gửi tin nhắn',

@@ -449,6 +449,7 @@ class _AvatarGridTileState extends State<_AvatarGridTile> {
         : '${widget.spec.name}, $statusLabel';
 
     return Semantics(
+      container: true,
       button: true,
       selected: equipped,
       excludeSemantics: true,

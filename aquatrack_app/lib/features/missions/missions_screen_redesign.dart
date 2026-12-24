@@ -169,6 +169,7 @@ class _MissionsScreenRedesignState
       runSpacing: AppSpacing.xs,
       children: [
         Semantics(
+          container: true,
           header: true,
           child: const Text('Nhiệm vụ', style: AppTextStyles.headlineLarge),
         ),

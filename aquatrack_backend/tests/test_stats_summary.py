@@ -81,7 +81,29 @@ def test_insights_compare_with_the_users_own_goal(client, db):
 
     text = str(client.get("/api/v1/stats/insights").json())
 
-    assert "mục tiêu của bạn là 3000 ml" in text and "Còn dưới mục tiêu" in text
+    assert "Mục tiêu là 3.000 ml" in text and "Còn dưới mục tiêu" in text
+
+
+def test_the_average_tile_and_the_insight_say_the_same_number(client, db):
+    # Two finished days with drinks, five days without, and a small start today.
+    _history(db, days=3, per_day=3, ml=250, include_today=False)
+    db.add(
+        IntakeLog(
+            user_id="u1",
+            volume_ml=100,
+            liquid_type="water",
+            hydration_factor=1.0,
+            effective_volume_ml=100,
+            logged_at=user_now(TZ),
+        )
+    )
+    db.commit()
+
+    tile = client.get("/api/v1/stats/goals/progress?days=7").json()["averages"]
+    insight = str(client.get("/api/v1/stats/insights?days=7").json())
+
+    assert tile["average_daily_intake_ml"] == 750
+    assert "trung bình 750 ml" in insight
 
 
 def test_insights_do_not_judge_the_amount_for_kidney_patients(client, db):

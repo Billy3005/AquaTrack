@@ -35,6 +35,7 @@ class AppScreenHeader extends StatelessWidget {
         ],
         Expanded(
           child: Semantics(
+            container: true,
             header: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -81,6 +82,7 @@ class _BackIconButtonState extends State<_BackIconButton> {
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      container: true,
       button: true,
       label: 'Quay lại',
       child: Material(

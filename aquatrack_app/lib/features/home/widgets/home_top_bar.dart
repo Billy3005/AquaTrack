@@ -255,6 +255,7 @@ class _TappableTopItemState extends State<_TappableTopItem> {
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      container: true,
       button: true,
       label: widget.semanticLabel,
       excludeSemantics: true,

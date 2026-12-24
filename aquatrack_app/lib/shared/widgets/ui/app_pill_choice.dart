@@ -66,6 +66,7 @@ class _AppPillChoiceState extends State<AppPillChoice> {
     }
 
     return Semantics(
+      container: true,
       button: true,
       selected: widget.selected,
       enabled: active,

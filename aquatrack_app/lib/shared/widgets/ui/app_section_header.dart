@@ -34,6 +34,7 @@ class AppSectionHeader extends StatelessWidget {
             : null);
 
     return Semantics(
+      container: true,
       header: true,
       child: SizedBox(
         width: double.infinity,

@@ -225,6 +225,7 @@ class _SlotEditSheetState extends ConsumerState<SlotEditSheet> {
           children: [
             const _PermissionOffBanner(),
             Semantics(
+              container: true,
               button: true,
               label:
                   'Giờ nhắc $timeStr, ${timeOfDayLabel(_hour)}. Chạm để đổi giờ',
@@ -525,6 +526,7 @@ class _WindowField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      container: true,
       button: true,
       enabled: enabled,
       label: '$caption $time. Chạm để đổi giờ',

@@ -112,6 +112,7 @@ class _WaterFormulaSheet extends StatelessWidget {
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Semantics(
+                      container: true,
                       header: true,
                       child: const Text(
                         'Cách Wafubi tính mục tiêu nước',

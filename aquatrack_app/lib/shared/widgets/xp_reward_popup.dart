@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -61,13 +62,13 @@ class _XpRewardOverlayState extends State<_XpRewardOverlay>
 
     if (AppMotion.reduceMotion(context)) {
       _reducedMotionTimer = Timer(
-        const Duration(milliseconds: 900),
+        const Duration(milliseconds: 1800),
         widget.onDone,
       );
     } else {
       final controller = AnimationController(
         vsync: this,
-        duration: const Duration(milliseconds: 1100),
+        duration: const Duration(milliseconds: 1800),
       );
       controller.addStatusListener((status) {
         if (status == AnimationStatus.completed) {
@@ -75,7 +76,7 @@ class _XpRewardOverlayState extends State<_XpRewardOverlay>
         }
       });
       _controller = controller;
-      _t = CurvedAnimation(parent: controller, curve: AppMotion.standardCurve);
+      _t = controller;
       controller.forward();
     }
   }
@@ -129,38 +130,42 @@ class _XpRewardOverlayState extends State<_XpRewardOverlay>
       ),
     );
 
+    final announced = IgnorePointer(
+      child: Semantics(
+        container: true,
+        liveRegion: true,
+        excludeSemantics: true,
+        label:
+            'Nhận ${widget.amount} XP${widget.label != null ? ', ${widget.label}' : ''}',
+        child: Center(child: card),
+      ),
+    );
+
     final anim = _t;
     if (anim == null) {
       return Positioned(
         top: size.height * 0.4,
         left: AppSpacing.lg,
         right: AppSpacing.lg,
-        child: IgnorePointer(
-          child: Semantics(
-            liveRegion: true,
-            label:
-                'Nhận ${widget.amount} XP${widget.label != null ? ', ${widget.label}' : ''}',
-            child: Center(child: card),
-          ),
-        ),
+        child: announced,
       );
     }
 
     return AnimatedBuilder(
       animation: anim,
       builder: (context, _) {
+        // In fast, still long enough to read, then out.
         final v = anim.value;
-        final opacity =
-            (v < 0.8 ? v * 1.25 : (1.0 - v) * 5).clamp(0.0, 1.0).toDouble();
+        final opacity = math.min(v / 0.1, (1 - v) / 0.2).clamp(0.0, 1.0);
+        final rise = AppMotion.standardCurve.transform(v) * 56;
         return Positioned(
-          top: size.height * 0.42 - (v * 56),
+          top: size.height * 0.42 - rise,
           left: AppSpacing.lg,
           right: AppSpacing.lg,
-          child: IgnorePointer(
-            child: Opacity(
-              opacity: opacity,
-              child: Center(child: card),
-            ),
+          child: Opacity(
+            opacity: opacity,
+            alwaysIncludeSemantics: true,
+            child: announced,
           ),
         );
       },

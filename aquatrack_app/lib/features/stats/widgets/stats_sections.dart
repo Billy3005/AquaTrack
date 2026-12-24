@@ -32,7 +32,7 @@ class StatsSummaryMetrics extends StatelessWidget {
 
         final tiles = [
           _MetricTile(
-            label: 'Trung bình mỗi ngày',
+            label: 'Trung bình ngày có ghi',
             value:
                 data.hasAnyLogs ? formatStatsMl(data.averageIntake) : 'Chưa có',
             accentColor: AppColors.cyanLight,

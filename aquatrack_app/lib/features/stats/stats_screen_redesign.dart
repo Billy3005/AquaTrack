@@ -104,6 +104,7 @@ class _StatsScreenRedesignState extends ConsumerState<StatsScreenRedesign> {
             runSpacing: AppSpacing.xs,
             children: [
               Semantics(
+                container: true,
                 header: true,
                 child:
                     const Text('Thống kê', style: AppTextStyles.headlineLarge),

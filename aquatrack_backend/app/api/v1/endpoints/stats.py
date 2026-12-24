@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import get_current_user_id
+from app.core.text_format import format_ml
 from app.core.time_utils import local_date_of, local_hour_of, user_today
 from app.crud.intake_log import intake_log_crud
 from app.crud.user import user_crud
@@ -59,7 +60,7 @@ def _generate_insights_via_claude(
         water_share = liquid_types.get("water", 0) / max(num_logs, 1)
         prompt = (
             "Số liệu uống nước của người dùng:\n"
-            f"- Trung bình {avg_daily:.0f} ml mỗi ngày có ghi, mục tiêu {daily_goal_ml} ml\n"
+            f"- Trung bình {format_ml(avg_daily)} mỗi ngày có ghi, mục tiêu {format_ml(daily_goal_ml)}\n"
             f"- Số lần uống trong {days} ngày: {num_logs}\n"
             f"- Tỉ lệ nước lọc: {water_share * 100:.0f}%\n"
             f"- Giờ uống nhiều nhất: {most_common_hour} giờ\n"
@@ -104,6 +105,18 @@ def _generate_insights_via_claude(
         return None
 
 
+def _average_logged_day(per_day: dict, today) -> float:
+    """Average over the days with at least one drink; 0 when there are none.
+
+    Today is not over yet, so it only counts when there is nothing else. The
+    Stats tile and the insights both use this, so they always agree.
+    """
+    logged = {day: ml for day, ml in per_day.items() if ml > 0}
+    finished = [ml for day, ml in logged.items() if day != today]
+    volumes = finished or list(logged.values())
+    return sum(volumes) / len(volumes) if volumes else 0.0
+
+
 def _rule_based_insights(
     *,
     avg_daily: float,
@@ -124,7 +137,7 @@ def _rule_based_insights(
                 {
                     "type": "warning",
                     "title": "Còn dưới mục tiêu",
-                    "message": f"Trung bình {avg_daily:.0f} ml mỗi ngày, mục tiêu của bạn là {daily_goal_ml} ml.",
+                    "message": f"Những ngày có ghi, bạn uống trung bình {format_ml(avg_daily)}. Mục tiêu là {format_ml(daily_goal_ml)}.",
                     "priority": "high",
                 }
             )
@@ -133,7 +146,7 @@ def _rule_based_insights(
                 {
                     "type": "achievement",
                     "title": "Đang uống đều",
-                    "message": f"Trung bình {avg_daily:.0f} ml mỗi ngày, sát mục tiêu {daily_goal_ml} ml.",
+                    "message": f"Những ngày có ghi, bạn uống trung bình {format_ml(avg_daily)}, sát mục tiêu {format_ml(daily_goal_ml)}.",
                     "priority": "medium",
                 }
             )
@@ -492,10 +505,8 @@ async def get_goal_progress(
         if total_days > 0
         else 0
     )
-    avg_intake = (
-        sum(day["total_effective_ml"] for day in daily_data) / total_days
-        if total_days > 0
-        else 0
+    avg_intake = _average_logged_day(
+        {day["date"]: day["total_effective_ml"] for day in daily_data}, end_date
     )
 
     return {
@@ -578,10 +589,7 @@ async def get_ai_insights(
     per_day = defaultdict(int)
     for log in week_logs:
         per_day[local_date_of(log.logged_at, tz_name)] += log.effective_volume_ml
-    # Today is not over yet, so it only counts when there is nothing else.
-    finished = [ml for day, ml in per_day.items() if day != end_date]
-    volumes = finished or list(per_day.values())
-    avg_daily = sum(volumes) / len(volumes)
+    avg_daily = _average_logged_day(per_day, end_date)
 
     log_hours = [local_hour_of(log.logged_at, tz_name) for log in week_logs]
     hours_with_intake = set(log_hours)

@@ -16,6 +16,9 @@ Future<void> main() async {
   // Ensure Flutter bindings are initialized
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Nobody reads the device log of an installed app, but other tools can.
+  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
+
   // Register OFL notices for bundled Be Vietnam Pro & Bricolage Grotesque fonts.
   registerFontLicenses();
 

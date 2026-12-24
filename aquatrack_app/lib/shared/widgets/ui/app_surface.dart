@@ -63,15 +63,20 @@ class _AppSurfaceState extends State<AppSurface> {
     );
 
     if (widget.onTap == null) {
-      return Material(
-        color: bg,
-        shape: shape,
-        clipBehavior: Clip.antiAlias,
-        child: Padding(padding: widget.padding, child: widget.child),
+      // One card, one stop: its text never runs into the card next to it.
+      return Semantics(
+        container: true,
+        child: Material(
+          color: bg,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: Padding(padding: widget.padding, child: widget.child),
+        ),
       );
     }
 
     return Semantics(
+      container: true,
       button: true,
       enabled: widget.enabled,
       label: widget.semanticLabel,

@@ -482,6 +482,7 @@ class _DayBarColumn extends StatelessWidget {
     }
 
     return Semantics(
+      container: true,
       button: true,
       selected: selected,
       label: semanticLabel,

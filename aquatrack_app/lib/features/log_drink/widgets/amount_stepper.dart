@@ -64,6 +64,7 @@ class AmountStepper extends StatelessWidget {
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Semantics(
+                  container: true,
                   button: true,
                   label: '$currentAmount mililit. Chạm để nhập số khác.',
                   child: Material(
@@ -174,6 +175,7 @@ class _StepperCircleButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      container: true,
       button: true,
       enabled: enabled,
       label: semanticLabel,

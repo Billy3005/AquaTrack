@@ -40,6 +40,7 @@ class ScanControls extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Semantics(
+                  container: true,
                   button: true,
                   label: 'Đóng máy ảnh',
                   child: Material(
@@ -64,6 +65,7 @@ class ScanControls extends StatelessWidget {
                   ),
                 ),
                 Semantics(
+                  container: true,
                   button: true,
                   enabled: !isScanning,
                   label: isScanning ? 'Đang phân tích ảnh' : 'Chụp ảnh đồ uống',
@@ -100,6 +102,7 @@ class ScanControls extends StatelessWidget {
                   ),
                 ),
                 Semantics(
+                  container: true,
                   button: true,
                   label: 'Nhập tay lượng nước',
                   child: Material(

@@ -141,6 +141,7 @@ class _AppListRowState extends State<AppListRow> {
     );
 
     return Semantics(
+      container: true,
       button: widget.onTap != null,
       enabled: widget.enabled,
       label: widget.semanticLabel,

@@ -633,6 +633,7 @@ class _FormulaIconButtonState extends State<_FormulaIconButton> {
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      container: true,
       button: true,
       label: 'Xem công thức tính mục tiêu nước',
       child: Tooltip(

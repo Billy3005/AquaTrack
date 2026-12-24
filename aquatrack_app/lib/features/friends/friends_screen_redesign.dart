@@ -422,6 +422,7 @@ class _FriendsScreenRedesignState extends ConsumerState<FriendsScreenRedesign> {
             runSpacing: AppSpacing.xs,
             children: [
               Semantics(
+                container: true,
                 header: true,
                 child: const Text('Bạn bè', style: AppTextStyles.headlineLarge),
               ),
@@ -587,6 +588,7 @@ class _NotificationsBellButtonState extends State<_NotificationsBellButton> {
         ? 'Thông báo, ${widget.unreadCount} chưa đọc'
         : 'Thông báo';
     return Semantics(
+      container: true,
       button: true,
       excludeSemantics: true,
       onTap: widget.onTap,

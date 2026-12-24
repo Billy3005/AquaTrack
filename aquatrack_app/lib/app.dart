@@ -100,42 +100,46 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/',
             pageBuilder: (context, state) =>
-                const NoTransitionPage(child: HomeScreenRedesign()),
+                tabPage(state, const HomeScreenRedesign()),
           ),
           GoRoute(
             path: '/coach',
             pageBuilder: (context, state) =>
-                const NoTransitionPage(child: CoachScreenRedesign()),
+                tabPage(state, const CoachScreenRedesign()),
           ),
           GoRoute(
             path: '/missions',
             pageBuilder: (context, state) =>
-                const NoTransitionPage(child: MissionsScreenRedesign()),
+                tabPage(state, const MissionsScreenRedesign()),
           ),
           GoRoute(
             path: '/friends',
             pageBuilder: (context, state) =>
-                const NoTransitionPage(child: FriendsScreenRedesign()),
+                tabPage(state, const FriendsScreenRedesign()),
           ),
           GoRoute(
             path: '/stats',
             pageBuilder: (context, state) =>
-                const NoTransitionPage(child: StatsScreenRedesign()),
+                tabPage(state, const StatsScreenRedesign()),
           ),
           GoRoute(
             path: '/level',
             pageBuilder: (context, state) =>
-                const NoTransitionPage(child: LevelScreenRedesign()),
+                tabPage(state, const LevelScreenRedesign()),
           ),
           GoRoute(
             path: '/body',
             pageBuilder: (context, state) =>
-                const NoTransitionPage(child: BodyMapScreen()),
+                tabPage(state, const BodyMapScreen()),
           ),
           GoRoute(
             path: '/profile',
-            pageBuilder: (context, state) =>
-                const NoTransitionPage(child: ProfileScreenRedesign()),
+            pageBuilder: (context, state) => tabPage(
+              state,
+              ProfileScreenRedesign(
+                openReminders: state.uri.toString() == kProfileRemindersRoute,
+              ),
+            ),
           ),
         ],
       ),

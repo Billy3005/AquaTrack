@@ -27,6 +27,9 @@ import 'edit_body_info_screen.dart';
 import 'providers/profile_provider.dart';
 import 'widgets/delete_account_dialog.dart';
 
+/// Opens the profile at the reminder schedule.
+const kProfileRemindersRoute = '/profile?section=reminders';
+
 /// Profile screen answering "is my information right, and how do I change a
 /// setting?" in the "Mực nước" design language.
 ///
@@ -34,7 +37,10 @@ import 'widgets/delete_account_dialog.dart';
 /// -> body information with one edit button -> reminders -> avatar collection
 /// -> account actions (sign-out and permanent deletion with confirmations).
 class ProfileScreenRedesign extends ConsumerStatefulWidget {
-  const ProfileScreenRedesign({super.key});
+  /// Brings the reminder schedule into view once the profile is loaded.
+  final bool openReminders;
+
+  const ProfileScreenRedesign({super.key, this.openReminders = false});
 
   @override
   ConsumerState<ProfileScreenRedesign> createState() =>
@@ -44,6 +50,8 @@ class ProfileScreenRedesign extends ConsumerStatefulWidget {
 class _ProfileScreenRedesignState extends ConsumerState<ProfileScreenRedesign> {
   bool _signingOut = false;
   bool _deletingAccount = false;
+  final _remindersKey = GlobalKey();
+  late bool _reminderScrollPending = widget.openReminders;
 
   @override
   void initState() {
@@ -58,7 +66,8 @@ class _ProfileScreenRedesignState extends ConsumerState<ProfileScreenRedesign> {
   }
 
   void _navigateToEditBodyInfo() {
-    Navigator.of(context).push(
+    // Over the tabs, so that leaving always asks about unsaved changes.
+    Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute(builder: (_) => const EditBodyInfoScreen()),
     );
   }
@@ -221,6 +230,7 @@ class _ProfileScreenRedesignState extends ConsumerState<ProfileScreenRedesign> {
     }
 
     final reminderState = ref.watch(reminderProvider);
+    _showRemindersIfAsked();
 
     return RefreshIndicator(
       color: AppColors.cyan,
@@ -229,30 +239,47 @@ class _ProfileScreenRedesignState extends ConsumerState<ProfileScreenRedesign> {
         ref.read(profileNotifierProvider.notifier).refreshProfile(),
         ref.read(levelNotifierProvider.notifier).reloadFromApi(),
       ]),
-      child: ListView(
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,
           AppSpacing.md,
           AppSpacing.lg,
           AppSpacing.xxl,
         ),
-        children: [
-          _buildTopBar(profile),
-          const SizedBox(height: AppSpacing.md),
-          _buildIdentitySection(profile),
-          const SizedBox(height: AppSpacing.xl),
-          _buildDailyGoalSection(profile),
-          const SizedBox(height: AppSpacing.xl),
-          _buildBodyInfoSection(profile),
-          const SizedBox(height: AppSpacing.xl),
-          _buildReminderSection(reminderState),
-          const SizedBox(height: AppSpacing.xl),
-          _buildCollectionSection(profile),
-          const SizedBox(height: AppSpacing.xl),
-          _buildAccountSection(),
-        ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildTopBar(profile),
+            const SizedBox(height: AppSpacing.md),
+            _buildIdentitySection(profile),
+            const SizedBox(height: AppSpacing.xl),
+            _buildDailyGoalSection(profile),
+            const SizedBox(height: AppSpacing.xl),
+            _buildBodyInfoSection(profile),
+            const SizedBox(height: AppSpacing.xl),
+            KeyedSubtree(
+              key: _remindersKey,
+              child: _buildReminderSection(reminderState),
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            _buildCollectionSection(profile),
+            const SizedBox(height: AppSpacing.xl),
+            _buildAccountSection(),
+          ],
+        ),
       ),
     );
+  }
+
+  /// Scrolls to the schedule once, on the first frame that shows the profile.
+  void _showRemindersIfAsked() {
+    if (!_reminderScrollPending) return;
+    _reminderScrollPending = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _remindersKey.currentContext;
+      if (target != null) Scrollable.ensureVisible(target);
+    });
   }
 
   Widget _buildTopBar(ProfileState profile) {
@@ -263,6 +290,7 @@ class _ProfileScreenRedesignState extends ConsumerState<ProfileScreenRedesign> {
       runSpacing: AppSpacing.xs,
       children: [
         Semantics(
+          container: true,
           header: true,
           child: const Text('Hồ sơ', style: AppTextStyles.headlineLarge),
         ),
@@ -452,7 +480,7 @@ class _ProfileScreenRedesignState extends ConsumerState<ProfileScreenRedesign> {
         if (state.blockedByPermission) ...[
           _ReminderProblemCard(
             message:
-                'Quyền thông báo đang tắt. Hãy bật để nhận nhắc nhở đúng giờ.',
+                'Quyền thông báo đang tắt nên sẽ không có lời nhắc nào. Hãy bật để nhận nhắc nhở.',
             actionLabel: 'Bật thông báo',
             onAction: () =>
                 ref.read(reminderProvider.notifier).ensurePermission(),

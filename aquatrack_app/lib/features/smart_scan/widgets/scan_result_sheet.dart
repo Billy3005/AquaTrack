@@ -226,6 +226,7 @@ class _ScanResultPanelState extends State<ScanResultPanel> {
                     const SizedBox(width: AppSpacing.xs),
                     Expanded(
                       child: Semantics(
+                        container: true,
                         button: true,
                         label: '$_ml mililit. Chạm để sửa số.',
                         child: InkWell(
@@ -355,6 +356,7 @@ class _ScanStepButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      container: true,
       button: true,
       enabled: enabled,
       label: semanticLabel,

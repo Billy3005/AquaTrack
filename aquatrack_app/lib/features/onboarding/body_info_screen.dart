@@ -147,6 +147,7 @@ class _BodyInfoScreenState extends ConsumerState<BodyInfoScreen> {
             _progress(),
             const SizedBox(height: AppSpacing.lg),
             Semantics(
+              container: true,
               header: true,
               child: Text(title, style: AppTextStyles.displayMedium),
             ),
@@ -298,6 +299,7 @@ class _BodyInfoScreenState extends ConsumerState<BodyInfoScreen> {
                   _progress(),
                   const SizedBox(height: 52),
                   Semantics(
+                    container: true,
                     header: true,
                     child: Text(
                       'Mỗi ngày bạn nên uống khoảng',

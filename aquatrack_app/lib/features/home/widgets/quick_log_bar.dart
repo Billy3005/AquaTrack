@@ -176,6 +176,7 @@ class _SmartScanButtonState extends State<_SmartScanButton> {
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      container: true,
       button: true,
       label: 'Quét ly nước bằng camera',
       child: Tooltip(

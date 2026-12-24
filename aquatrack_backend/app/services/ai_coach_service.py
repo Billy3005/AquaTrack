@@ -17,6 +17,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.text_format import format_ml
 from app.core.time_utils import local_date_of, user_now
 from app.crud.intake_log import intake_log_crud
 from app.models.conversation import Conversation
@@ -95,11 +96,6 @@ _HEALTH_WORDS = (
 )
 
 
-def _ml(amount: int) -> str:
-    """1300 -> "1.300 ml", as the app writes it."""
-    return f"{amount:,} ml".replace(",", ".")
-
-
 @dataclass(frozen=True)
 class CoachFacts:
     """The only numbers the coach may talk about."""
@@ -166,7 +162,7 @@ def describe_facts(facts: CoachFacts) -> str:
     lines = [
         "Số liệu của người dùng:",
         f"- Bây giờ là {facts.hour} giờ.",
-        f"- Hôm nay đã uống {_ml(facts.total_ml)} trong {facts.drink_count} lần.",
+        f"- Hôm nay đã uống {format_ml(facts.total_ml)} trong {facts.drink_count} lần.",
     ]
     if facts.follows_doctor:
         lines.append(
@@ -175,9 +171,9 @@ def describe_facts(facts: CoachFacts) -> str:
         )
     else:
         lines.append(
-            f"- Mục tiêu mỗi ngày là {_ml(facts.goal_ml)}, "
+            f"- Mục tiêu mỗi ngày là {format_ml(facts.goal_ml)}, "
             + (
-                f"còn {_ml(facts.remaining_ml)}."
+                f"còn {format_ml(facts.remaining_ml)}."
                 if facts.remaining_ml
                 else "hôm nay đã đủ, không cần giục uống thêm."
             )
@@ -185,7 +181,7 @@ def describe_facts(facts: CoachFacts) -> str:
     if facts.days_logged:
         week = (
             f"- 7 ngày trước đó: ghi nước {facts.days_logged} ngày, "
-            f"trung bình {_ml(facts.average_ml)} mỗi ngày có ghi"
+            f"trung bình {format_ml(facts.average_ml)} mỗi ngày có ghi"
         )
         if not facts.follows_doctor:
             week += f", đạt mục tiêu {facts.days_on_goal} ngày"
@@ -220,28 +216,28 @@ def rule_based_reply(message: str, facts: CoachFacts) -> str:
     if any(word in text for word in _HEALTH_WORDS):
         return ASK_A_DOCTOR
 
-    drunk = f"Hôm nay bạn đã uống {_ml(facts.total_ml)}"
+    drunk = f"Hôm nay bạn đã uống {format_ml(facts.total_ml)}"
     if facts.follows_doctor:
         progress = (
             f"{drunk}. Lượng nước phù hợp với bạn nên theo chỉ định của bác sĩ, "
             "mình chỉ giúp bạn ghi lại cho dễ theo dõi."
         )
     elif facts.remaining_ml == 0:
-        progress = f"{drunk}, đủ mục tiêu {_ml(facts.goal_ml)} rồi."
+        progress = f"{drunk}, đủ mục tiêu {format_ml(facts.goal_ml)} rồi."
     elif facts.hour >= 21:
         progress = (
-            f"{drunk} trên mục tiêu {_ml(facts.goal_ml)}. Muộn rồi, bạn đừng uống dồn, "
+            f"{drunk} trên mục tiêu {format_ml(facts.goal_ml)}. Muộn rồi, bạn đừng uống dồn, "
             "mai mình uống đều hơn từ sáng nhé."
         )
     elif facts.total_ml == 0:
         progress = (
-            f"Hôm nay bạn chưa ghi lần uống nào. Mục tiêu là {_ml(facts.goal_ml)}, "
+            f"Hôm nay bạn chưa ghi lần uống nào. Mục tiêu là {format_ml(facts.goal_ml)}, "
             "bắt đầu bằng một ly nhỏ nhé."
         )
     else:
         progress = (
-            f"{drunk}, còn {_ml(facts.remaining_ml)} nữa là đủ mục tiêu "
-            f"{_ml(facts.goal_ml)}. Chia ra từng ly nhỏ cho dễ uống nhé."
+            f"{drunk}, còn {format_ml(facts.remaining_ml)} nữa là đủ mục tiêu "
+            f"{format_ml(facts.goal_ml)}. Chia ra từng ly nhỏ cho dễ uống nhé."
         )
 
     if "nhắc" in words:
@@ -266,7 +262,10 @@ def quick_replies_for(
     replies: List[Tuple[str, Optional[str]]] = []
     if facts.next_drink_ml:
         replies.append(
-            (f"Vừa uống {_ml(facts.next_drink_ml)}", f"log_water:{facts.next_drink_ml}")
+            (
+                f"Vừa uống {format_ml(facts.next_drink_ml)}",
+                f"log_water:{facts.next_drink_ml}",
+            )
         )
     if "cơ thể" in text:
         replies.append(("Xem nước trong cơ thể", "open_body"))

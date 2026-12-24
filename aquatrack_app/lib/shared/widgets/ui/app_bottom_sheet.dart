@@ -78,6 +78,7 @@ class AppBottomSheetScaffold extends StatelessWidget {
               if (title != null) ...[
                 const SizedBox(height: AppSpacing.md),
                 Semantics(
+                  container: true,
                   header: true,
                   child: Text(
                     title!,

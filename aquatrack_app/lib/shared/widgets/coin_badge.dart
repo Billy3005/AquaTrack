@@ -48,6 +48,7 @@ class _CoinBadgeState extends State<CoinBadge> {
     final formatted = _formatCoinCompact(widget.amount);
 
     return Semantics(
+      container: true,
       button: true,
       excludeSemantics: true,
       onTap: _handleTap,
@@ -148,6 +149,7 @@ class _LargeCoinBadgeState extends State<LargeCoinBadge> {
     final onTap = widget.onTap ?? () => context.push('/shop');
 
     return Semantics(
+      container: true,
       button: true,
       excludeSemantics: true,
       onTap: onTap,

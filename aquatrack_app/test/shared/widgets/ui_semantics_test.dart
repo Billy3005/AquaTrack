@@ -86,6 +86,38 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('neighbours are separate stops, never one long sentence', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    var backs = 0;
+    final spoken = await _pumpAndListen(
+      tester,
+      Column(
+        children: [
+          AppScreenHeader(title: 'Cửa hàng', onBack: () => backs++),
+          AppSectionHeader(
+            title: 'Thông tin cơ thể',
+            trailing: AppButton.text(label: 'Chỉnh sửa', onPressed: () {}),
+          ),
+          const Text('Mục tiêu mỗi ngày'),
+          AppButton.text(label: 'Xem cách tính', onPressed: () {}),
+        ],
+      ),
+    );
+    expect(spoken, [
+      'Quay lại',
+      'Cửa hàng',
+      'Thông tin cơ thể',
+      'Chỉnh sửa',
+      'Mục tiêu mỗi ngày',
+      'Xem cách tính',
+    ]);
+    tester.semantics.tap(find.semantics.byLabel('Quay lại'));
+    expect(backs, 1);
+    handle.dispose();
+  });
+
   testWidgets('without its own label a row is still read from its text', (
     tester,
   ) async {

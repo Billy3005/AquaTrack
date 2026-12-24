@@ -47,7 +47,61 @@ class _Tab extends StatelessWidget {
       );
 }
 
+Future<void> _pumpTabs(WidgetTester tester) async {
+  SharedPreferences.setMockInitialValues({WalkthroughHost.seenKey: true});
+  final storage = StorageServiceImpl();
+  await storage.initialize();
+
+  final router = GoRouter(
+    initialLocation: '/',
+    routes: [
+      ShellRoute(
+        builder: (_, __, child) => BottomNavigationWrapper(child: child),
+        routes: [
+          GoRoute(
+            path: '/',
+            pageBuilder: (_, state) => tabPage(state, const _Tab('Nước')),
+          ),
+          GoRoute(
+            path: '/profile',
+            pageBuilder: (_, state) => tabPage(state, const _Tab('Hồ sơ')),
+          ),
+        ],
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        storageServiceProvider.overrideWithValue(storage),
+        reminderProvider.overrideWith(_IdleReminders.new),
+        levelNotifierProvider
+            .overrideWith(() => StubLevelNotifier(buildLevelState())),
+      ],
+      child: MaterialApp.router(routerConfig: router),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  testWidgets('a tab opens even while a screen is open on top of another tab', (
+    tester,
+  ) async {
+    await _pumpTabs(tester);
+    Navigator.of(tester.element(find.text('Màn Nước'))).push(
+      MaterialPageRoute<void>(builder: (_) => const Text('Màn con')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Màn con'), findsOneWidget);
+
+    await tester.tap(find.text('Hồ sơ'));
+    await tester.pumpAndSettle();
+    expect(find.text('Màn con'), findsNothing);
+    expect(find.text('Màn Hồ sơ').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('system Back closes what is open, then goes Home, then leaves', (
     tester,
   ) async {
@@ -64,35 +118,7 @@ void main() {
       },
     );
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    SharedPreferences.setMockInitialValues({WalkthroughHost.seenKey: true});
-    final storage = StorageServiceImpl();
-    await storage.initialize();
-
-    final router = GoRouter(
-      initialLocation: '/',
-      routes: [
-        ShellRoute(
-          builder: (_, __, child) => BottomNavigationWrapper(child: child),
-          routes: [
-            GoRoute(path: '/', builder: (_, __) => const _Tab('Nước')),
-            GoRoute(path: '/profile', builder: (_, __) => const _Tab('Hồ sơ')),
-          ],
-        ),
-      ],
-    );
-    addTearDown(router.dispose);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          storageServiceProvider.overrideWithValue(storage),
-          reminderProvider.overrideWith(_IdleReminders.new),
-          levelNotifierProvider
-              .overrideWith(() => StubLevelNotifier(buildLevelState())),
-        ],
-        child: MaterialApp.router(routerConfig: router),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await _pumpTabs(tester);
     expect(appHandlesBack, isNot(isTrue));
 
     // A dialog over a sheet used to switch Back off when it closed.

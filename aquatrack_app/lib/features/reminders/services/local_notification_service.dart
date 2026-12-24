@@ -9,8 +9,8 @@ import '../logic/tone_messages.dart';
 
 /// Schedules the Hydration Schedule as on-device local notifications.
 ///
-/// Timing is inexact by design (see ADR 0001): the OS may drift a few minutes,
-/// which avoids the Android 12+ exact-alarm permission and Doze edge cases.
+/// Timing is inexact by design (see ADR 0009): the OS may deliver up to an hour
+/// late while the phone is idle, which avoids the Android 12+ exact-alarm permission and Doze edge cases.
 class LocalNotificationService {
   static const _channelId = 'hydration_reminders';
   static const _channelName = 'Lịch nhắc uống nước';

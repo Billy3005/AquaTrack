@@ -235,7 +235,9 @@ class _HomeScreenRedesignState extends ConsumerState<HomeScreenRedesign>
         summary.currentLevel;
     final rankName = levelNameFor(level);
 
-    final isHot = weatherTempC != null && weatherTempC >= _hotThresholdC;
+    // Judged on the number shown, so 33°C always looks the same.
+    final isHot =
+        weatherTempC != null && weatherTempC.round() >= _hotThresholdC;
     final isNight = now.hour >= 22 || now.hour < 6;
 
     final coachMessage = HomeFormatters.aquaCoachLine(
@@ -401,6 +403,7 @@ class _EarlierDaysNoticeLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = '$count lần uống từ hôm trước chưa gửi được';
     return Semantics(
+      container: true,
       button: true,
       label: '$text. Chạm để xem và xử lý.',
       child: AppSurface(

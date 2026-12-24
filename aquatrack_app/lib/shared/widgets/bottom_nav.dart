@@ -15,6 +15,13 @@ import '../../features/onboarding/walkthrough_targets.dart';
 import '../../features/reminders/providers/reminder_provider.dart';
 import 'ui/ui.dart';
 
+/// The page of one tab.
+///
+/// The key matters: without it Flutter reuses one page for every tab, and a
+/// screen opened on top of a tab stays there when another tab is tapped.
+Page<void> tabPage(GoRouterState state, Widget child) =>
+    NoTransitionPage<void>(key: state.pageKey, child: child);
+
 /// Bottom Navigation Wrapper.
 ///
 /// Five primary tabs match the app's primary routes; secondary destinations
@@ -204,7 +211,7 @@ class _BottomNavigationWrapperState
     showAppBottomSheet<void>(
       context: context,
       builder: (sheetContext) => AppBottomSheetScaffold(
-        title: 'Thêm mục',
+        title: 'Xem thêm',
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.md,
           AppSpacing.sm,
@@ -366,6 +373,7 @@ class _NavItemState extends State<_NavItem> {
     final displayIcon = widget.isSelected ? widget.icon : widget.outlinedIcon;
 
     return Semantics(
+      container: true,
       button: true,
       selected: widget.isSelected,
       label: widget.label,
