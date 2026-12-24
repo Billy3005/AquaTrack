@@ -110,7 +110,8 @@ class OutboxDrinkItem {
     final createdAt = DateTime.fromMillisecondsSinceEpoch(
       (raw['created_at_ms'] as num).toInt(),
     );
-    final statusName = raw['status'] as String? ?? OutboxItemStatus.pending.name;
+    final statusName =
+        raw['status'] as String? ?? OutboxItemStatus.pending.name;
     final parsedStatus = OutboxItemStatus.values.firstWhere(
       (s) => s.name == statusName,
       orElse: () => OutboxItemStatus.pending,

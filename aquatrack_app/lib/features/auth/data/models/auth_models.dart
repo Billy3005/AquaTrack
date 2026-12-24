@@ -5,64 +5,6 @@ import '../../domain/entities/user.dart';
 /// Handles JSON serialization/deserialization cho API communication.
 /// Convert giữa API responses và domain entities.
 
-/// Login request model
-class LoginRequestModel {
-  final String email;
-  final String password;
-
-  const LoginRequestModel({
-    required this.email,
-    required this.password,
-  });
-
-  Map<String, dynamic> toJson() {
-    return {
-      'email': email,
-      'password': password,
-    };
-  }
-}
-
-/// Register request model
-class RegisterRequestModel {
-  final String email;
-  final String password;
-  final String username;
-  final String? fullName;
-  final int? dailyGoalMl;
-
-  const RegisterRequestModel({
-    required this.email,
-    required this.password,
-    required this.username,
-    this.fullName,
-    this.dailyGoalMl,
-  });
-
-  Map<String, dynamic> toJson() {
-    return {
-      'email': email,
-      'password': password,
-      'username': username,
-      if (fullName != null) 'full_name': fullName,
-      if (dailyGoalMl != null) 'daily_goal_ml': dailyGoalMl,
-    };
-  }
-}
-
-/// Token refresh request model
-class TokenRefreshRequestModel {
-  final String refreshToken;
-
-  const TokenRefreshRequestModel({required this.refreshToken});
-
-  Map<String, dynamic> toJson() {
-    return {
-      'refresh_token': refreshToken,
-    };
-  }
-}
-
 /// Auth response model từ backend
 class AuthResponseModel {
   final String accessToken;

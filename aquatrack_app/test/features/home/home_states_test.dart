@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:aquatrack_app/core/services/insight_engine.dart';
+import 'package:aquatrack_app/core/services/weather_repository.dart';
 import 'package:aquatrack_app/features/home/providers/home_provider.dart';
 import 'package:aquatrack_app/features/home/widgets/home_formatters.dart';
 import 'package:aquatrack_app/features/home/widgets/home_loading_skeleton.dart';

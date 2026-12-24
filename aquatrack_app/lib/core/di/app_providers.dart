@@ -74,17 +74,3 @@ final appInitializationProvider = FutureProvider<void>((ref) async {
   final apiClient = ref.read(apiClientProvider);
   await apiClient.initialize();
 });
-
-// ═══════════════════════════════════════════════════════════════════════════════════
-// UTILITY PROVIDERS
-// ═══════════════════════════════════════════════════════════════════════════════════
-
-/// Provider for checking if the app is properly initialized
-final isAppInitializedProvider = Provider<bool>((ref) {
-  final initAsync = ref.watch(appInitializationProvider);
-  return initAsync.when(
-    data: (_) => true,
-    loading: () => false,
-    error: (_, __) => false,
-  );
-});

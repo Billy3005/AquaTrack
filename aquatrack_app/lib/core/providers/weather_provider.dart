@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../services/insight_engine.dart';
 import '../services/location_service.dart';
 import '../services/weather_repository.dart';
 

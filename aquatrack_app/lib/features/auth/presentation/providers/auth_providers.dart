@@ -79,24 +79,6 @@ final authStateProvider =
   );
 });
 
-/// Current user provider
-final currentUserProvider = FutureProvider<User?>((ref) async {
-  final authService = ref.watch(authServiceProvider);
-  return await authService.getCurrentUser();
-});
-
-/// Authentication status provider
-final isAuthenticatedProvider = FutureProvider<bool>((ref) async {
-  final authService = ref.watch(authServiceProvider);
-  return await authService.isAuthenticated();
-});
-
-/// Onboarding status provider
-final hasCompletedOnboardingProvider = FutureProvider<bool>((ref) async {
-  final authService = ref.watch(authServiceProvider);
-  return await authService.hasCompletedOnboarding();
-});
-
 // ═══════════════════════════════════════════════════════════════════════════════════
 // AUTH STATE NOTIFIER
 // ═══════════════════════════════════════════════════════════════════════════════════

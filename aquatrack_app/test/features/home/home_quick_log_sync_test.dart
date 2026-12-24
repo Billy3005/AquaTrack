@@ -5,7 +5,7 @@ import 'package:aquatrack_app/core/models/intake_log_with_achievements.dart';
 import 'package:aquatrack_app/core/network/api_client.dart';
 import 'package:aquatrack_app/core/providers/user_stats_provider.dart';
 import 'package:aquatrack_app/core/providers/weather_provider.dart';
-import 'package:aquatrack_app/core/services/insight_engine.dart';
+import 'package:aquatrack_app/core/services/weather_repository.dart';
 import 'package:aquatrack_app/core/storage/confirmed_summary_cache.dart';
 import 'package:aquatrack_app/core/storage/intake_outbox.dart';
 import 'package:aquatrack_app/core/theme/app_theme.dart';

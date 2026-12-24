@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:aquatrack_app/core/services/weather_repository.dart';
-import 'package:aquatrack_app/core/services/insight_engine.dart';
 
 void main() {
   group('WeatherRepository', () {

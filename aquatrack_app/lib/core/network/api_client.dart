@@ -335,9 +335,8 @@ class ApiClientImpl implements ApiClient {
   ApiException _handleError(dynamic error) {
     if (error is DioException) {
       final statusCode = error.response?.statusCode ?? 0;
-      final retryAfterSeconds = statusCode == 429
-          ? _extractRetryAfterSeconds(error.response)
-          : null;
+      final retryAfterSeconds =
+          statusCode == 429 ? _extractRetryAfterSeconds(error.response) : null;
       String message;
 
       switch (error.type) {

@@ -1,6 +1,22 @@
-import 'package:aquatrack_app/core/services/insight_engine.dart';
 import 'package:dio/dio.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+
+/// Weather data with confidence level
+class WeatherState {
+  final WeatherCondition condition;
+  final double? temperatureCelsius;
+  final String? locationName;
+  final double confidence; // 0.0-1.0
+
+  const WeatherState({
+    required this.condition,
+    this.temperatureCelsius,
+    this.locationName,
+    required this.confidence,
+  });
+}
+
+enum WeatherCondition { fresh, stale, fallbackCity, unavailable }
 
 /// Location data for weather API requests
 class LocationData {
@@ -31,7 +47,6 @@ abstract class WeatherRepository {
 class OpenMeteoWeatherRepository implements WeatherRepository {
   // OpenMeteo API configuration
   static const String _baseUrl = 'https://api.open-meteo.com/v1/forecast';
-  static const String _cacheBoxName = 'weather_cache';
 
   // Confidence levels for different weather data sources
   static const double _freshConfidence = 1.0;

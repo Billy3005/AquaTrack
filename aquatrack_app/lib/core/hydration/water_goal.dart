@@ -170,8 +170,7 @@ WaterGoalResult calculateWaterGoal({
 }) {
   final isMale = _rawId(gender) == 'male';
   final conditions = normalizeHealthConditions(healthConditions);
-  final needsMedicalAdvice =
-      conditions.any(medicalAdviceConditions.contains);
+  final needsMedicalAdvice = conditions.any(medicalAdviceConditions.contains);
 
   final base = _baseForAgeAndSex(age, isMale);
 

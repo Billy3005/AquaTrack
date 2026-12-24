@@ -28,8 +28,7 @@ void main() {
     test('jobTypeDisplay maps field, outdoor, and sport', () {
       expect(_state(jobType: 'field').jobTypeDisplay, 'Ngoài trời');
       expect(_state(jobType: 'outdoor').jobTypeDisplay, 'Ngoài trời');
-      expect(
-          _state(jobType: 'sport').jobTypeDisplay, 'Thể thao chuyên nghiệp');
+      expect(_state(jobType: 'sport').jobTypeDisplay, 'Thể thao chuyên nghiệp');
     });
 
     test('healthConditionsDisplay maps kidney and neurological to Bệnh thận',

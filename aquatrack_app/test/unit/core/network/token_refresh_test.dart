@@ -94,7 +94,8 @@ void main() {
         tokenStorage: storage,
       );
 
-      await expectLater(client.get('/intake/today'), throwsA(isA<ApiException>()));
+      await expectLater(
+          client.get('/intake/today'), throwsA(isA<ApiException>()));
 
       // Session tokens MUST be preserved on network error.
       expect(storage.clearCalls, 0);

@@ -25,8 +25,8 @@ void main() {
   group('Shared water goal vectors', () {
     final raw = jsonDecode(_resolveVectorsFile().readAsStringSync())
         as Map<String, dynamic>;
-    final vectors = (raw['vectors'] as List<dynamic>)
-        .cast<Map<String, dynamic>>();
+    final vectors =
+        (raw['vectors'] as List<dynamic>).cast<Map<String, dynamic>>();
 
     test('loads at least 25 shared vectors', () {
       expect(vectors.length, greaterThanOrEqualTo(25));
@@ -42,8 +42,8 @@ void main() {
           weightKg: (input['weight_kg'] as num).toDouble(),
           activityLevel: input['activity_level'] as String?,
           jobType: input['job_type'] as String?,
-          healthConditions: (input['health_conditions'] as List<dynamic>)
-              .cast<String>(),
+          healthConditions:
+              (input['health_conditions'] as List<dynamic>).cast<String>(),
         );
 
         expect(result.totalMl, v['expected_ml'], reason: name);

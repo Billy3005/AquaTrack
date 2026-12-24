@@ -288,9 +288,9 @@ class AuthRepositoryImpl extends BaseRepository implements AuthRepository {
       // Only log out when the server explicitly rejects the refresh token
       // (401/403) or no refresh token exists. Keep the session on network
       // errors, timeouts, or 5xx so offline users are never logged out.
-      final isRejected = (e is ApiException &&
-              (e.statusCode == 401 || e.statusCode == 403)) ||
-          (e is AuthException && e.code == 'NO_REFRESH_TOKEN');
+      final isRejected =
+          (e is ApiException && (e.statusCode == 401 || e.statusCode == 403)) ||
+              (e is AuthException && e.code == 'NO_REFRESH_TOKEN');
       if (isRejected) {
         await logout();
       }

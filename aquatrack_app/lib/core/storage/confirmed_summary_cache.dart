@@ -95,14 +95,14 @@ class ConfirmedDaySnapshot {
       }
     }
 
-    final clientIds = (raw['included_client_log_ids'] as List<dynamic>? ??
-            const [])
-        .map((e) => e.toString())
-        .toSet();
-    final serverIds = (raw['included_server_log_ids'] as List<dynamic>? ??
-            const [])
-        .map((e) => e.toString())
-        .toSet();
+    final clientIds =
+        (raw['included_client_log_ids'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
+            .toSet();
+    final serverIds =
+        (raw['included_server_log_ids'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
+            .toSet();
 
     return ConfirmedDaySnapshot(
       dateKey: raw['date_key'] as String,
@@ -204,12 +204,10 @@ DailySummary computeDisplayedSummary({
       hasTodayConfirmed ? confirmed.streakDays : fallbackStreakDays;
   final currentLevel =
       hasTodayConfirmed ? confirmed.currentLevel : fallbackLevel;
-  final includedClientIds = hasTodayConfirmed
-      ? confirmed.includedClientLogIds
-      : const <String>{};
-  final includedServerIds = hasTodayConfirmed
-      ? confirmed.includedServerLogIds
-      : const <String>{};
+  final includedClientIds =
+      hasTodayConfirmed ? confirmed.includedClientLogIds : const <String>{};
+  final includedServerIds =
+      hasTodayConfirmed ? confirmed.includedServerLogIds : const <String>{};
 
   int extraMl = 0;
   int extraCount = 0;

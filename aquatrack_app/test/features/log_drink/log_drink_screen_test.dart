@@ -76,7 +76,8 @@ void main() {
       expect(find.textContaining('Tính là'), findsNothing);
     });
 
-    testWidgets('tapping amount lets user type up to 5000 ml and rejects out of range',
+    testWidgets(
+        'tapping amount lets user type up to 5000 ml and rejects out of range',
         (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;

@@ -90,8 +90,6 @@ class FriendsState {
         return friends.where((f) => f.isOnline).toList();
       case FriendStatusFilter.dry:
         return friends.where((f) => f.status == FriendStatus.dry).toList();
-      case FriendStatusFilter.stressed:
-        return friends.where((f) => f.status == FriendStatus.stressed).toList();
     }
   }
 }
@@ -112,28 +110,7 @@ enum FriendSort {
 }
 
 /// Friend status filter enumeration
-enum FriendStatusFilter {
-  all,
-  thirsty,
-  online,
-  dry,
-  stressed;
-
-  String get displayName {
-    switch (this) {
-      case FriendStatusFilter.all:
-        return 'Tất cả';
-      case FriendStatusFilter.thirsty:
-        return 'Đang khát';
-      case FriendStatusFilter.online:
-        return 'Online';
-      case FriendStatusFilter.dry:
-        return 'Khô';
-      case FriendStatusFilter.stressed:
-        return 'Đang stress';
-    }
-  }
-}
+enum FriendStatusFilter { all, thirsty, online, dry }
 
 /// Friends notifier với social features
 @riverpod
