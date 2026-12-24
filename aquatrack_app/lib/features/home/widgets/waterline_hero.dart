@@ -1,0 +1,916 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_text_styles.dart';
+import 'home_formatters.dart';
+
+/// The signature "Mực nước" (waterline) hero vessel at the very top of Home.
+///
+/// - Starts edge-to-edge behind the status bar and [topBar], spanning ~44% of
+///   viewport height (`clamp(260, 420)` dp).
+/// - Water deepens smoothly into [AppColors.background] at the bottom with no
+///   hard seam.
+/// - Calibrated measuring-cup ticks & rounded ml labels sit on the right edge
+///   at 25%, 50%, 75%, and 100%, sharing the exact same Y math as the waterline.
+/// - The Living Drop mascot (~96–112 dp) floats at the surface with a gentle
+///   breathing motion and wave tilt (calm & bright at 100%, static under
+///   reduced motion), positioned beside the right ticks so it never obscures
+///   the hero number.
+/// - Logging a drink raises the water over ~700 ms with one expanding ripple
+///   from the drop while the hero number counts up in step.
+class WaterlineHero extends StatefulWidget {
+  final Widget topBar;
+  final int currentMl;
+  final int goalMl;
+  final bool isNight;
+
+  /// Increment this counter whenever the user logs a drink to play one outward
+  /// surface ripple from the drop.
+  final int logRippleTrigger;
+  final bool showXpGain;
+  final VoidCallback onTapFormula;
+
+  const WaterlineHero({
+    super.key,
+    required this.topBar,
+    required this.currentMl,
+    required this.goalMl,
+    required this.isNight,
+    required this.logRippleTrigger,
+    required this.showXpGain,
+    required this.onTapFormula,
+  });
+
+  @override
+  State<WaterlineHero> createState() => _WaterlineHeroState();
+}
+
+class _WaterlineHeroState extends State<WaterlineHero>
+    with TickerProviderStateMixin {
+  late AnimationController _levelController;
+  late Animation<double> _levelAnimation;
+  late Animation<int> _mlCountAnimation;
+  late AnimationController _rippleController;
+  AnimationController? _ambientController;
+
+  double _displayedProgress = 0.0;
+  int _displayedMl = 0;
+
+  double get _targetProgress => widget.goalMl > 0
+      ? (widget.currentMl / widget.goalMl).clamp(0.0, 1.0)
+      : 0.0;
+
+  bool get _isGoal => widget.goalMl > 0 && widget.currentMl >= widget.goalMl;
+
+  @override
+  void initState() {
+    super.initState();
+    _displayedProgress = _targetProgress;
+    _displayedMl = widget.currentMl;
+    _levelController = AnimationController(
+      vsync: this,
+      duration: AppMotion.waterRise,
+    );
+    _levelAnimation = AlwaysStoppedAnimation<double>(_displayedProgress);
+    _mlCountAnimation = AlwaysStoppedAnimation<int>(_displayedMl);
+    _rippleController = AnimationController(
+      vsync: this,
+      duration: AppMotion.waterRipple,
+    );
+  }
+
+  void _syncAmbientMotion(BuildContext context) {
+    final reduce = AppMotion.reduceMotion(context);
+    final shouldRun = !reduce && !_isGoal;
+
+    if (!shouldRun) {
+      _ambientController?.stop();
+      _ambientController?.dispose();
+      _ambientController = null;
+    } else {
+      _ambientController ??= AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 3400),
+      )..repeat();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = AppMotion.reduceMotion(context);
+    if (reduce) {
+      _levelController.stop();
+      _rippleController.stop();
+      _rippleController.value = 0;
+      _displayedProgress = _targetProgress;
+      _displayedMl = widget.currentMl;
+      _levelAnimation = AlwaysStoppedAnimation<double>(_targetProgress);
+      _mlCountAnimation = AlwaysStoppedAnimation<int>(_displayedMl);
+    }
+    _syncAmbientMotion(context);
+  }
+
+  @override
+  void didUpdateWidget(WaterlineHero oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final reduce = AppMotion.reduceMotion(context);
+    final nextProgress = _targetProgress;
+    final nextMl = widget.currentMl;
+
+    if ((nextProgress - _displayedProgress).abs() > 0.0005 ||
+        nextMl != _displayedMl) {
+      if (reduce) {
+        _levelController.stop();
+        _displayedProgress = nextProgress;
+        _displayedMl = nextMl;
+        _levelAnimation = AlwaysStoppedAnimation<double>(nextProgress);
+        _mlCountAnimation = AlwaysStoppedAnimation<int>(nextMl);
+      } else {
+        final fromProgress = _levelAnimation.value;
+        final fromMl = _mlCountAnimation.value;
+        final curved = CurvedAnimation(
+          parent: _levelController,
+          curve: AppMotion.waterCurve,
+        );
+        _levelAnimation = Tween<double>(
+          begin: fromProgress,
+          end: nextProgress,
+        ).animate(curved);
+        _mlCountAnimation = IntTween(
+          begin: fromMl,
+          end: nextMl,
+        ).animate(curved);
+        _displayedProgress = nextProgress;
+        _displayedMl = nextMl;
+        _levelController.forward(from: 0);
+      }
+    }
+
+    if (widget.logRippleTrigger != oldWidget.logRippleTrigger) {
+      if (reduce) {
+        _rippleController.stop();
+        _rippleController.value = 0;
+      } else {
+        _rippleController.forward(from: 0);
+      }
+    }
+
+    _syncAmbientMotion(context);
+  }
+
+  @override
+  void dispose() {
+    _levelController.dispose();
+    _rippleController.dispose();
+    _ambientController?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final topInset = media.padding.top;
+    final viewportHeight = media.size.height;
+    final viewportWidth = media.size.width;
+    final textScale = media.textScaler.scale(14) / 14;
+
+    // ~44% of screen height at 412x915 (402 dp), clamped to [260, 420] dp.
+    // Slightly taller if large text scale needs extra vertical room inside.
+    final baseHeight = (viewportHeight * 0.44).clamp(272.0, 420.0);
+    final minForText = textScale >= 1.8 ? 320.0 : 272.0;
+    final vesselHeight = math.max(baseHeight, minForText);
+
+    // Reserve right lane for measuring-cup ticks (52 dp) + living drop mascot
+    // (96-112 dp on standard screens, 86 dp on 320 dp narrow phones) so the
+    // hero number and sentence NEVER collide with the floating drop at any %.
+    final double dropWidth = viewportWidth >= 600
+        ? 112
+        : viewportWidth >= 360
+            ? 100
+            : 86;
+    const double ticksLaneWidth = 54;
+    final double rightReserved = ticksLaneWidth + dropWidth + 12;
+
+    final rawPercent =
+        widget.goalMl > 0 ? (widget.currentMl / widget.goalMl) * 100.0 : 0.0;
+    final isGoal = rawPercent >= 100.0;
+    final isLow = rawPercent < 31.0;
+
+    final statusSentence = HomeFormatters.heroStatusSentence(
+      currentMl: widget.currentMl,
+      goalMl: widget.goalMl,
+      isNight: widget.isNight,
+    );
+
+    final Color waterTopColor;
+    final Color crestColor;
+    if (isGoal) {
+      waterTopColor = const Color(0xFF135070);
+      crestColor = AppColors.cyanLight;
+    } else if (isLow) {
+      waterTopColor = const Color(0xFF0E324C);
+      crestColor = AppColors.cyan;
+    } else if (widget.isNight) {
+      waterTopColor = const Color(0xFF0B304A);
+      crestColor = AppColors.cyan;
+    } else {
+      waterTopColor = const Color(0xFF0F4461);
+      crestColor = AppColors.cyan;
+    }
+
+    // Measuring-cup bounds inside the vessel:
+    // - Top bound leaves room below status bar + top bar (48 dp) so the living
+    //   drop tip never overlaps the top line even at 100%.
+    // - Bottom bound leaves room so the drop's rounded base stays cleanly above
+    //   the quick-log buttons even at 0%.
+    final double dropHeight = dropWidth * 1.13;
+    final double waterTopY = topInset + 52 + dropHeight * 0.58;
+    final double waterBottomY = vesselHeight - dropHeight * 0.42 - 8;
+
+    final listenables = <Listenable>[
+      _levelController,
+      _rippleController,
+      if (_ambientController != null) _ambientController!,
+    ];
+
+    // Subtle dark halo guarantees crisp readability even at the exact pixel
+    // where the bright cyan waterline crest crosses behind text.
+    const heroTextShadows = <Shadow>[
+      Shadow(color: Color(0xD90D1B2A), blurRadius: 10),
+      Shadow(color: Color(0x990D1B2A), blurRadius: 2),
+    ];
+
+    return SizedBox(
+      height: vesselHeight,
+      width: double.infinity,
+      child: Stack(
+        children: [
+          // 1. Full-bleed water, depth gradient, measuring-cup ticks & mascot drop
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: Listenable.merge(listenables),
+              builder: (context, _) {
+                return CustomPaint(
+                  painter: _WaterlineVesselPainter(
+                    progress: _levelAnimation.value,
+                    rippleProgress: _rippleController.value,
+                    ambientPhase:
+                        (_ambientController?.value ?? 0.0) * 2 * math.pi,
+                    animateAmbient: _ambientController != null,
+                    waterTopColor: waterTopColor,
+                    crestColor: crestColor,
+                    waterTopY: waterTopY,
+                    waterBottomY: waterBottomY,
+                    goalMl: widget.goalMl,
+                    dropWidth: dropWidth,
+                    ticksLaneWidth: ticksLaneWidth,
+                    isGoal: isGoal,
+                    isLow: isLow,
+                    isNight: widget.isNight,
+                    textDirection: Directionality.of(context),
+                  ),
+                );
+              },
+            ),
+          ),
+
+          // 2. Slim top line inside the vessel, below status bar inset
+          Positioned(
+            top: topInset,
+            left: 0,
+            right: 0,
+            child: widget.topBar,
+          ),
+
+          // 3. Large hero number & one plain sentence INSIDE the vessel
+          Positioned(
+            top: topInset + 56,
+            left: AppSpacing.lg,
+            right: rightReserved,
+            bottom: AppSpacing.md,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: AnimatedBuilder(
+                animation: _levelController,
+                builder: (context, _) {
+                  final shownMl = _mlCountAnimation.value;
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (widget.showXpGain) ...[
+                        Semantics(
+                          liveRegion: true,
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceLight,
+                              borderRadius: AppRadius.pill,
+                              border: Border.all(
+                                color: AppColors.xpPurple,
+                                width: 1,
+                              ),
+                            ),
+                            child: Text(
+                              '+20 XP',
+                              style: AppTextStyles.labelSmall.copyWith(
+                                color: AppColors.xpPurpleLight,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: AppTextStyles.tabularFigures,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                      Semantics(
+                        label: 'Đã uống $shownMl trên ${widget.goalMl} mililit',
+                        excludeSemantics: true,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            HomeFormatters.formatMl(shownMl),
+                            maxLines: 1,
+                            style: AppTextStyles.waterAmount.copyWith(
+                              fontSize: 48,
+                              height: 1.0,
+                              color: isGoal
+                                  ? AppColors.cyanLight
+                                  : AppColors.textPrimary,
+                              shadows: heroTextShadows,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                '/ ${HomeFormatters.formatMl(widget.goalMl)} ml',
+                                maxLines: 1,
+                                style: AppTextStyles.titleLarge.copyWith(
+                                  fontFamily: AppTextStyles.fontDisplay,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFFD8E9F7),
+                                  fontFeatures: AppTextStyles.tabularFigures,
+                                  shadows: heroTextShadows,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          _FormulaIconButton(onTap: widget.onTapFormula),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        statusSentence,
+                        softWrap: true,
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: const Color(0xFFE6F1FA),
+                          height: 1.4,
+                          shadows: heroTextShadows,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FormulaIconButton extends StatefulWidget {
+  final VoidCallback onTap;
+
+  const _FormulaIconButton({required this.onTap});
+
+  @override
+  State<_FormulaIconButton> createState() => _FormulaIconButtonState();
+}
+
+class _FormulaIconButtonState extends State<_FormulaIconButton> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Xem công thức tính mục tiêu nước',
+      child: Tooltip(
+        message: 'Công thức mục tiêu nước',
+        child: Material(
+          color: Colors.transparent,
+          shape: CircleBorder(
+            side: _focused
+                ? const BorderSide(color: AppColors.cyanLight, width: 2)
+                : BorderSide.none,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onTap,
+            onFocusChange: (value) => setState(() => _focused = value),
+            customBorder: const CircleBorder(),
+            child: const SizedBox(
+              width: AppSpacing.minTouchTarget,
+              height: AppSpacing.minTouchTarget,
+              child: Icon(
+                Icons.info_outline_rounded,
+                size: 19,
+                color: Color(0xFFD8E9F7),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Paints the full-bleed water depth gradient, organic waterline crest,
+/// calibrated measuring-cup ticks & ml labels on the right edge, ripple on
+/// drink log, and the breathing, wave-tilted Living Drop mascot.
+class _WaterlineVesselPainter extends CustomPainter {
+  final double progress;
+  final double rippleProgress;
+  final double ambientPhase;
+  final bool animateAmbient;
+  final Color waterTopColor;
+  final Color crestColor;
+  final double waterTopY;
+  final double waterBottomY;
+  final int goalMl;
+  final double dropWidth;
+  final double ticksLaneWidth;
+  final bool isGoal;
+  final bool isLow;
+  final bool isNight;
+  final TextDirection textDirection;
+
+  const _WaterlineVesselPainter({
+    required this.progress,
+    required this.rippleProgress,
+    required this.ambientPhase,
+    required this.animateAmbient,
+    required this.waterTopColor,
+    required this.crestColor,
+    required this.waterTopY,
+    required this.waterBottomY,
+    required this.goalMl,
+    required this.dropWidth,
+    required this.ticksLaneWidth,
+    required this.isGoal,
+    required this.isLow,
+    required this.isNight,
+    required this.textDirection,
+  });
+
+  /// Exact single-source Y coordinate for any fraction `0.0..1.0`.
+  /// Shared by BOTH the waterline and the right-edge measuring-cup marks.
+  double _yForFraction(double fraction) {
+    final f = fraction.clamp(0.0, 1.0);
+    return waterBottomY - (waterBottomY - waterTopY) * f;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final p = progress.clamp(0.0, 1.0);
+
+    // Base deep navy canvas
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = AppColors.background,
+    );
+
+    final surfaceY = _yForFraction(p);
+    final dropCenterX = w - ticksLaneWidth - (dropWidth / 2) - 4;
+
+    final activeRipple = rippleProgress > 0.0 && rippleProgress < 1.0;
+    final rippleDecay = activeRipple ? (1.0 - rippleProgress) : 0.0;
+    final rippleAmp = (isGoal ? 2.0 : 5.5) * rippleDecay;
+
+    // Gentle living surface swell when not at 100%; flat & calm at 100%.
+    final double idleAmp = isGoal || p <= 0.005 ? 0.0 : 2.2;
+    final double phase = animateAmbient ? ambientPhase : 0.4;
+
+    double waveDyAt(double x) {
+      double dy = 0.0;
+      if (idleAmp > 0) {
+        dy += math.sin((x / w) * 2.2 * math.pi + phase) * idleAmp;
+      }
+      if (activeRipple) {
+        final dist = ((x - dropCenterX).abs() / (w * 0.65)).clamp(0.0, 1.0);
+        final front = rippleProgress * 1.15;
+        final env = math.exp(-((dist - front) * (dist - front)) * 12);
+        dy += math.sin((dist * 9 - rippleProgress * 11) * math.pi) *
+            rippleAmp *
+            env;
+      }
+      return dy;
+    }
+
+    // Build full-width waterline surface path
+    final waterPath = Path();
+    final crestPath = Path();
+    const int segments = 72;
+    for (int i = 0; i <= segments; i++) {
+      final x = (w / segments) * i;
+      final y = (surfaceY + waveDyAt(x)).clamp(waterTopY - 8, h - 2);
+      if (i == 0) {
+        waterPath.moveTo(x, y);
+        crestPath.moveTo(x, y);
+      } else {
+        waterPath.lineTo(x, y);
+        crestPath.lineTo(x, y);
+      }
+    }
+    waterPath
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+
+    // 1. Water depth gradient: rich under the waterline -> exact page background
+    //    at the bottom so there is NO hard bottom seam.
+    final waterRect = Rect.fromLTWH(0, surfaceY - 8, w, h - surfaceY + 8);
+    final midColor = Color.lerp(waterTopColor, AppColors.background, 0.42)!;
+    canvas.drawPath(
+      waterPath,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            waterTopColor,
+            midColor,
+            AppColors.background,
+          ],
+          stops: const <double>[0.0, 0.62, 1.0],
+        ).createShader(waterRect),
+    );
+
+    // 2. Soft bright subsurface band right below the waterline
+    if (p > 0.005) {
+      canvas.save();
+      canvas.clipPath(waterPath);
+      final bandRect = Rect.fromLTWH(0, surfaceY - 6, w, 28);
+      canvas.drawRect(
+        bandRect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              crestColor.withValues(alpha: isGoal ? 0.32 : 0.22),
+              crestColor.withValues(alpha: 0.0),
+            ],
+          ).createShader(bandRect),
+      );
+      canvas.restore();
+    }
+
+    // 3. Expanding ripple ring centered on the floating drop after a drink log
+    if (activeRipple) {
+      final rippleRadiusX = 24.0 + rippleProgress * (w * 0.42);
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(dropCenterX, surfaceY + 1),
+          width: rippleRadiusX * 2,
+          height: 8 + rippleProgress * 6,
+        ),
+        Paint()
+          ..color = crestColor.withValues(alpha: 0.48 * rippleDecay)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6,
+      );
+    }
+
+    // 4. Crisp full-width waterline meniscus
+    canvas.drawPath(
+      crestPath,
+      Paint()
+        ..color = crestColor.withValues(alpha: p <= 0.005 ? 0.5 : 0.95)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isGoal ? 2.5 : 2.0
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // 5. Calibrated measuring-cup ticks & rounded ml labels on the right edge
+    _drawMeasuringCupMarks(canvas, w, p);
+
+    // 6. Floating Living Drop mascot (96-112 dp) at the exact waterline surface
+    final dropSurfaceY = surfaceY + waveDyAt(dropCenterX);
+    // Estimate local wave slope so the drop gently tilts with the wave
+    final slope =
+        (waveDyAt(dropCenterX + 12) - waveDyAt(dropCenterX - 12)) / 24;
+    final double tiltRad =
+        isGoal ? 0.0 : (math.atan(slope) * 0.85).clamp(-0.08, 0.08);
+    final double breathScale =
+        animateAmbient ? (1.0 + math.sin(ambientPhase) * 0.018) : 1.0;
+
+    _drawLivingDropMascot(
+      canvas,
+      centerX: dropCenterX,
+      surfaceY: dropSurfaceY,
+      progress: p,
+      tiltRad: tiltRad,
+      breathScale: breathScale,
+    );
+  }
+
+  void _drawMeasuringCupMarks(Canvas canvas, double w, double currentProgress) {
+    if (goalMl <= 0) return;
+
+    const marks = <double>[0.25, 0.50, 0.75, 1.00];
+    for (final fraction in marks) {
+      final y = _yForFraction(fraction);
+      final reached = currentProgress + 0.005 >= fraction;
+      final isTopMark = fraction >= 0.999;
+
+      final tickLength = isTopMark ? 12.0 : 8.0;
+      final tickPaint = Paint()
+        ..color = reached
+            ? AppColors.cyanLight.withValues(alpha: isTopMark ? 0.9 : 0.65)
+            : AppColors.textSecondary.withValues(alpha: 0.55)
+        ..strokeWidth = isTopMark ? 1.5 : 1.0
+        ..strokeCap = StrokeCap.round;
+
+      canvas.drawLine(
+        Offset(w - tickLength, y),
+        Offset(w, y),
+        tickPaint,
+      );
+
+      final mlValue = HomeFormatters.measuringCupTickMl(goalMl, fraction);
+      final label = HomeFormatters.formatMl(mlValue);
+
+      final tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: TextStyle(
+            fontFamily: AppTextStyles.fontText,
+            fontSize: 12,
+            fontWeight: isTopMark ? FontWeight.w600 : FontWeight.w500,
+            color: reached ? AppColors.cyanLight : const Color(0xFFA9C0DC),
+            fontFeatures: AppTextStyles.tabularFigures,
+            shadows: const <Shadow>[
+              Shadow(color: Color(0xCC0D1B2A), blurRadius: 6),
+            ],
+          ),
+        ),
+        textDirection: textDirection,
+        maxLines: 1,
+      )..layout();
+
+      tp.paint(
+        canvas,
+        Offset(w - tickLength - 4 - tp.width, y - tp.height / 2),
+      );
+    }
+  }
+
+  void _drawLivingDropMascot(
+    Canvas canvas, {
+    required double centerX,
+    required double surfaceY,
+    required double progress,
+    required double tiltRad,
+    required double breathScale,
+  }) {
+    final dropH = dropWidth * 1.13;
+    // Buoyantly nestled in the waterline (lower ~40% gently submerged so the
+    // drop sits in the water and its tip stays cleanly below the top bar).
+    final anchorY = surfaceY - dropH * 0.08;
+
+    canvas.save();
+    canvas.translate(centerX, anchorY);
+    canvas.rotate(tiltRad);
+    canvas.scale(breathScale, breathScale);
+
+    final left = -dropWidth / 2;
+    final top = -dropH / 2;
+    final k = dropWidth / 100.0;
+
+    // Classic Wafubi teardrop silhouette (100 x 113 viewBox)
+    final dropPath = Path()
+      ..moveTo(left + 50 * k, top + 5 * k)
+      ..cubicTo(
+        left + 50 * k,
+        top + 5 * k,
+        left + 12 * k,
+        top + 55 * k,
+        left + 12 * k,
+        top + 76 * k,
+      )
+      ..cubicTo(
+        left + 12 * k,
+        top + 96 * k,
+        left + 30 * k,
+        top + 108 * k,
+        left + 50 * k,
+        top + 108 * k,
+      )
+      ..cubicTo(
+        left + 70 * k,
+        top + 108 * k,
+        left + 88 * k,
+        top + 96 * k,
+        left + 88 * k,
+        top + 76 * k,
+      )
+      ..cubicTo(
+        left + 88 * k,
+        top + 55 * k,
+        left + 50 * k,
+        top + 5 * k,
+        left + 50 * k,
+        top + 5 * k,
+      )
+      ..close();
+
+    // Subtle serene aura ONLY at 100% calm & bright state
+    if (isGoal) {
+      canvas.drawCircle(
+        Offset(0, 8 * k),
+        dropWidth * 0.56,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              AppColors.cyanLight.withValues(alpha: 0.24),
+              AppColors.cyanLight.withValues(alpha: 0.0),
+            ],
+          ).createShader(
+            Rect.fromCircle(center: Offset(0, 8 * k), radius: dropWidth * 0.56),
+          ),
+      );
+    }
+
+    // Translucent navy vessel shell of the drop
+    canvas.drawPath(
+      dropPath,
+      Paint()..color = const Color(0xCC0A223A),
+    );
+
+    // Inner living fill level reflecting today's hydration (at least a tiny
+    // meniscus at 0% so the mascot feels alive even on a fresh morning)
+    final visualFill = isGoal ? 1.0 : math.max(0.14, progress);
+    final fillTop = top + (108 - visualFill * 98) * k;
+
+    final Color fillBottom = isGoal
+        ? AppColors.cyan
+        : isLow
+            ? AppColors.dropLow
+            : isNight
+                ? AppColors.cyanDark
+                : AppColors.cyan;
+    final Color fillTopColor = isGoal
+        ? AppColors.cyanLight
+        : isLow
+            ? AppColors.cyan.withValues(alpha: 0.72)
+            : AppColors.cyanLight;
+
+    canvas.save();
+    canvas.clipPath(dropPath);
+
+    final fillRect = Rect.fromLTWH(
+      left,
+      fillTop,
+      dropWidth,
+      top + dropH - fillTop + 4,
+    );
+    canvas.drawRect(
+      fillRect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [fillTopColor, fillBottom],
+        ).createShader(fillRect),
+    );
+
+    // Subtle internal highlight bubbles
+    if (progress > 0.25) {
+      canvas.drawCircle(
+        Offset(left + 38 * k, math.max(fillTop + 14 * k, top + 46 * k)),
+        2.5 * k,
+        Paint()..color = Colors.white.withValues(alpha: 0.45),
+      );
+    }
+    if (progress > 0.55) {
+      canvas.drawCircle(
+        Offset(left + 64 * k, math.max(fillTop + 24 * k, top + 58 * k)),
+        1.7 * k,
+        Paint()..color = Colors.white.withValues(alpha: 0.35),
+      );
+    }
+    canvas.restore();
+
+    // Crisp drop outline
+    canvas.drawPath(
+      dropPath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = isGoal
+            ? AppColors.textPrimary.withValues(alpha: 0.75)
+            : AppColors.cyanLight.withValues(alpha: 0.65),
+    );
+
+    // Specular shell gloss curve
+    canvas.drawPath(
+      Path()
+        ..moveTo(left + 30 * k, top + 34 * k)
+        ..quadraticBezierTo(
+          left + 25 * k,
+          top + 58 * k,
+          left + 37 * k,
+          top + 76 * k,
+        ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round
+        ..color = Colors.white.withValues(alpha: isGoal ? 0.6 : 0.42),
+    );
+
+    // Friendly minimal eyes for the mascot character (quiet, never cartoony)
+    final eyeY = top + 72 * k;
+    final eyeColor = isGoal ? AppColors.onCyan : AppColors.textPrimary;
+    canvas.drawCircle(
+      Offset(left + 40 * k, eyeY),
+      2.3 * k,
+      Paint()..color = eyeColor.withValues(alpha: 0.85),
+    );
+    canvas.drawCircle(
+      Offset(left + 60 * k, eyeY),
+      2.3 * k,
+      Paint()..color = eyeColor.withValues(alpha: 0.85),
+    );
+    // Calm subtle smile
+    canvas.drawPath(
+      Path()
+        ..moveTo(left + 45 * k, top + 80 * k)
+        ..quadraticBezierTo(
+          left + 50 * k,
+          top + (isGoal ? 85.5 : 83.5) * k,
+          left + 55 * k,
+          top + 80 * k,
+        ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round
+        ..color = eyeColor.withValues(alpha: 0.8),
+    );
+
+    canvas.restore();
+
+    // Subtle waterline contact glint beneath the floating drop
+    canvas.drawLine(
+      Offset(centerX - dropWidth * 0.34, surfaceY),
+      Offset(centerX + dropWidth * 0.34, surfaceY),
+      Paint()
+        ..color = AppColors.cyanLight.withValues(alpha: isGoal ? 0.9 : 0.65)
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_WaterlineVesselPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.rippleProgress != rippleProgress ||
+        oldDelegate.ambientPhase != ambientPhase ||
+        oldDelegate.animateAmbient != animateAmbient ||
+        oldDelegate.waterTopColor != waterTopColor ||
+        oldDelegate.crestColor != crestColor ||
+        oldDelegate.waterTopY != waterTopY ||
+        oldDelegate.waterBottomY != waterBottomY ||
+        oldDelegate.goalMl != goalMl ||
+        oldDelegate.dropWidth != dropWidth ||
+        oldDelegate.isGoal != isGoal ||
+        oldDelegate.isLow != isLow ||
+        oldDelegate.isNight != isNight;
+  }
+}

@@ -1,73 +1,108 @@
 import 'package:flutter/material.dart';
 import 'app_colors.dart';
 
-/// Typography styles based on design prototype using SF Pro fonts
+/// Wafubi Design System — unified typography tokens.
+///
+/// Single source of truth for both `core/theme/app_text_styles.dart` and the
+/// re-exported `core/constants/app_text_styles.dart`.
+///
+/// Families:
+/// - **Be Vietnam Pro** (400, 500, 600, 700): all UI text, body, buttons, lists.
+/// - **Bricolage Grotesque** (700, 800): large numbers and screen titles only.
+///
+/// Rules:
+/// - Body text is at least 14 px; no text token is smaller than 12 px.
+/// - Sentence case everywhere; no all-caps tracked eyebrow labels.
+/// - Dynamic numeric readouts enable tabular figures (`tnum`, supported by
+///   Bricolage Grotesque).
 class AppTextStyles {
   AppTextStyles._();
 
-  // SF Pro font families (with fallbacks)
-  static const String _fontDisplay = 'SF Pro Display';
-  static const String _fontText = 'SF Pro Text';
-  static const String _fontRounded = 'SF Pro Rounded';
+  /// Bundled display family for large numbers and screen titles only.
+  static const String fontDisplay = 'BricolageGrotesque';
 
-  // Display Styles (Hero headings) - Using SF Pro Display
+  /// Bundled UI family for all body, headings, labels, and controls.
+  static const String fontText = 'BeVietnamPro';
+
+  static const List<FontFeature> tabularFigures = <FontFeature>[
+    FontFeature.tabularFigures(),
+  ];
+
+  // ── Display & Large Numbers (Bricolage Grotesque) ───────────────────────────
+  /// Primary Home hero hydration readout (e.g. `1.250 / 2.350 ml`).
+  static const TextStyle waterAmount = TextStyle(
+    fontFamily: fontDisplay,
+    fontSize: 40,
+    fontWeight: FontWeight.w800,
+    height: 1.08,
+    letterSpacing: -0.8,
+    color: AppColors.textPrimary,
+    fontFeatures: tabularFigures,
+  );
+
   static const TextStyle displayLarge = TextStyle(
-    fontFamily: _fontDisplay,
+    fontFamily: fontDisplay,
     fontSize: 36,
     fontWeight: FontWeight.w800,
-    height: 1.1,
+    height: 1.12,
+    letterSpacing: -0.6,
     color: AppColors.textPrimary,
-    letterSpacing: -0.8,
+    fontFeatures: tabularFigures,
   );
 
   static const TextStyle displayMedium = TextStyle(
-    fontFamily: _fontDisplay,
+    fontFamily: fontDisplay,
     fontSize: 30,
     fontWeight: FontWeight.w700,
-    height: 1.2,
+    height: 1.18,
+    letterSpacing: -0.4,
     color: AppColors.textPrimary,
-    letterSpacing: -0.5,
+    fontFeatures: tabularFigures,
   );
 
   static const TextStyle displaySmall = TextStyle(
-    fontFamily: _fontDisplay,
+    fontFamily: fontDisplay,
     fontSize: 26,
     fontWeight: FontWeight.w700,
-    height: 1.25,
-    color: AppColors.textPrimary,
+    height: 1.22,
     letterSpacing: -0.3,
+    color: AppColors.textPrimary,
+    fontFeatures: tabularFigures,
   );
 
-  // Headline Styles - Section headers using SF Pro Display
+  // ── Screen Titles (Bricolage Grotesque) & Section Headings (Be Vietnam Pro) ─
   static const TextStyle headlineLarge = TextStyle(
-    fontFamily: _fontDisplay,
+    fontFamily: fontDisplay,
     fontSize: 24,
     fontWeight: FontWeight.w700,
-    height: 1.2,
-    color: AppColors.textPrimary,
+    height: 1.25,
     letterSpacing: -0.2,
+    color: AppColors.textPrimary,
   );
 
   static const TextStyle headlineMedium = TextStyle(
-    fontFamily: _fontDisplay,
+    fontFamily: fontText,
     fontSize: 20,
-    fontWeight: FontWeight.w600,
+    fontWeight: FontWeight.w700,
     height: 1.3,
     color: AppColors.textPrimary,
-    letterSpacing: -0.1,
   );
 
   static const TextStyle headlineSmall = TextStyle(
-    fontFamily: _fontDisplay,
+    fontFamily: fontText,
     fontSize: 18,
     fontWeight: FontWeight.w600,
-    height: 1.3,
+    height: 1.35,
     color: AppColors.textPrimary,
   );
 
-  // Title Styles - Using SF Pro Text
+  // Legacy aliases from `core/constants/app_text_styles.dart`
+  static const TextStyle headingLarge = headlineLarge;
+  static const TextStyle headingMedium = headlineSmall;
+
+  // ── Titles (Be Vietnam Pro) ─────────────────────────────────────────────────
   static const TextStyle titleLarge = TextStyle(
-    fontFamily: _fontText,
+    fontFamily: fontText,
     fontSize: 16,
     fontWeight: FontWeight.w600,
     height: 1.4,
@@ -75,143 +110,143 @@ class AppTextStyles {
   );
 
   static const TextStyle titleMedium = TextStyle(
-    fontFamily: _fontText,
-    fontSize: 14,
-    fontWeight: FontWeight.w500,
+    fontFamily: fontText,
+    fontSize: 15,
+    fontWeight: FontWeight.w600,
     height: 1.4,
     color: AppColors.textPrimary,
   );
 
   static const TextStyle titleSmall = TextStyle(
-    fontFamily: _fontText,
-    fontSize: 12,
+    fontFamily: fontText,
+    fontSize: 14,
     fontWeight: FontWeight.w500,
     height: 1.4,
     color: AppColors.textSecondary,
   );
 
-  // Body Styles - Reading text using SF Pro Text
+  // ── Body (Be Vietnam Pro, >= 14 px) ─────────────────────────────────────────
   static const TextStyle bodyLarge = TextStyle(
-    fontFamily: _fontText,
-    fontSize: 17,
+    fontFamily: fontText,
+    fontSize: 16,
     fontWeight: FontWeight.w400,
     height: 1.5,
-    color: AppColors.textSecondary,
+    color: AppColors.textPrimary,
   );
 
   static const TextStyle bodyMedium = TextStyle(
-    fontFamily: _fontText,
-    fontSize: 15,
+    fontFamily: fontText,
+    fontSize: 14,
     fontWeight: FontWeight.w400,
     height: 1.5,
     color: AppColors.textSecondary,
   );
 
   static const TextStyle bodySmall = TextStyle(
-    fontFamily: _fontText,
-    fontSize: 13,
+    fontFamily: fontText,
+    fontSize: 14,
     fontWeight: FontWeight.w400,
-    height: 1.4,
-    color: AppColors.textTertiary,
+    height: 1.45,
+    color: AppColors.textSecondary,
   );
 
-  // Label Styles - Using SF Pro Rounded
+  // ── Labels & Captions (Be Vietnam Pro, >= 12 px, sentence case) ─────────────
   static const TextStyle labelLarge = TextStyle(
-    fontFamily: _fontRounded,
+    fontFamily: fontText,
     fontSize: 14,
-    fontWeight: FontWeight.w500,
-    height: 1.4,
+    fontWeight: FontWeight.w600,
+    height: 1.35,
     color: AppColors.textPrimary,
-    letterSpacing: 0.1,
   );
 
   static const TextStyle labelMedium = TextStyle(
-    fontFamily: _fontRounded,
-    fontSize: 12,
+    fontFamily: fontText,
+    fontSize: 13,
     fontWeight: FontWeight.w500,
-    height: 1.4,
+    height: 1.35,
     color: AppColors.textSecondary,
-    letterSpacing: 0.5,
   );
 
   static const TextStyle labelSmall = TextStyle(
-    fontFamily: _fontRounded,
-    fontSize: 11,
+    fontFamily: fontText,
+    fontSize: 12,
     fontWeight: FontWeight.w500,
-    height: 1.4,
-    color: AppColors.textTertiary,
-    letterSpacing: 0.5,
+    height: 1.35,
+    color: AppColors.textSecondary,
   );
 
-  // Special App-Specific Styles
-
-  // Water amount display - Hero number using SF Pro Display
-  static const TextStyle waterAmount = TextStyle(
-    fontFamily: _fontDisplay,
-    fontSize: 56,
-    fontWeight: FontWeight.w800,
-    height: 0.9,
-    color: AppColors.cyanAccent,
-    letterSpacing: -1.5,
+  /// Alias from `core/constants/app_text_styles.dart` (sentence case, no wide tracking).
+  static const TextStyle label = TextStyle(
+    fontFamily: fontText,
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+    height: 1.35,
+    color: AppColors.textSecondary,
   );
 
-  // XP and level styles - Using SF Pro Rounded for gamification
+  /// Alias from `core/constants/app_text_styles.dart` (>= 12 px).
+  static const TextStyle caption = TextStyle(
+    fontFamily: fontText,
+    fontSize: 12,
+    fontWeight: FontWeight.w400,
+    height: 1.35,
+    color: AppColors.textSecondary,
+  );
+
+  // ── Numeric & Gamification Styles ───────────────────────────────────────────
   static const TextStyle xpText = TextStyle(
-    fontFamily: _fontRounded,
-    fontSize: 18,
+    fontFamily: fontText,
+    fontSize: 14,
     fontWeight: FontWeight.w600,
     height: 1.3,
-    color: AppColors.purpleXP,
+    color: AppColors.xpPurpleLight,
+    fontFeatures: tabularFigures,
   );
 
   static const TextStyle levelText = TextStyle(
-    fontFamily: _fontDisplay,
+    fontFamily: fontDisplay,
     fontSize: 24,
     fontWeight: FontWeight.w700,
     height: 1.2,
-    color: AppColors.purpleLight,
+    color: AppColors.xpPurpleLight,
+    fontFeatures: tabularFigures,
   );
 
-  // Navigation label
+  /// Bottom navigation label (>= 12 px).
   static const TextStyle navLabel = TextStyle(
-    fontFamily: _fontRounded,
-    fontSize: 10,
+    fontFamily: fontText,
+    fontSize: 12,
     fontWeight: FontWeight.w500,
     height: 1.2,
-    letterSpacing: 0.4,
   );
 
-  // Button text styles - SF Pro Text for buttons
+  // ── Controls & Inputs ───────────────────────────────────────────────────────
   static const TextStyle buttonTextLarge = TextStyle(
-    fontFamily: _fontText,
-    fontSize: 17,
+    fontFamily: fontText,
+    fontSize: 16,
     fontWeight: FontWeight.w600,
-    height: 1.2,
-    color: AppColors.textPrimary,
-    letterSpacing: 0.2,
+    height: 1.25,
+    color: AppColors.onCyan,
   );
 
   static const TextStyle buttonTextMedium = TextStyle(
-    fontFamily: _fontText,
+    fontFamily: fontText,
     fontSize: 15,
     fontWeight: FontWeight.w600,
-    height: 1.2,
-    color: AppColors.textPrimary,
-    letterSpacing: 0.2,
+    height: 1.25,
+    color: AppColors.onCyan,
   );
 
   static const TextStyle buttonTextSmall = TextStyle(
-    fontFamily: _fontText,
-    fontSize: 12,
-    fontWeight: FontWeight.w500,
+    fontFamily: fontText,
+    fontSize: 13,
+    fontWeight: FontWeight.w600,
     height: 1.25,
     color: AppColors.textPrimary,
-    letterSpacing: 0.2,
   );
 
-  // Input field styles
   static const TextStyle inputText = TextStyle(
-    fontFamily: _fontText,
+    fontFamily: fontText,
     fontSize: 16,
     fontWeight: FontWeight.w400,
     height: 1.4,
@@ -219,52 +254,52 @@ class AppTextStyles {
   );
 
   static const TextStyle inputHint = TextStyle(
-    fontFamily: _fontText,
-    fontSize: 16,
+    fontFamily: fontText,
+    fontSize: 15,
     fontWeight: FontWeight.w400,
     height: 1.4,
-    color: AppColors.textTertiary,
+    color: AppColors.textSecondary,
   );
 
   static const TextStyle inputLabel = TextStyle(
-    fontFamily: _fontText,
+    fontFamily: fontText,
     fontSize: 14,
     fontWeight: FontWeight.w500,
     height: 1.4,
     color: AppColors.textSecondary,
   );
 
-  // Error and helper text
   static const TextStyle errorText = TextStyle(
-    fontFamily: _fontText,
+    fontFamily: fontText,
     fontSize: 12,
-    fontWeight: FontWeight.w400,
+    fontWeight: FontWeight.w500,
     height: 1.4,
     color: AppColors.error,
   );
 
   static const TextStyle helperText = TextStyle(
-    fontFamily: _fontText,
+    fontFamily: fontText,
     fontSize: 12,
     fontWeight: FontWeight.w400,
     height: 1.4,
-    color: AppColors.textTertiary,
+    color: AppColors.textSecondary,
   );
 
-  // Chat styles for AI Coach
+  // ── AI Coach Chat ───────────────────────────────────────────────────────────
   static const TextStyle chatMessage = TextStyle(
-    fontFamily: _fontText,
+    fontFamily: fontText,
     fontSize: 15,
     fontWeight: FontWeight.w400,
-    height: 1.4,
+    height: 1.45,
     color: AppColors.textPrimary,
   );
 
   static const TextStyle chatTime = TextStyle(
-    fontFamily: _fontText,
-    fontSize: 11,
+    fontFamily: fontText,
+    fontSize: 12,
     fontWeight: FontWeight.w400,
     height: 1.3,
-    color: AppColors.textTertiary,
+    color: AppColors.textSecondary,
+    fontFeatures: tabularFigures,
   );
 }

@@ -3,42 +3,81 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/constants/app_colors.dart';
-import '../../core/constants/app_text_styles.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
+import '../../core/theme/app_text_styles.dart';
 import '../../core/providers/user_stats_provider.dart';
 import '../../features/level/providers/level_data_provider.dart';
 import '../../features/level/providers/level_provider.dart';
 import '../../features/level/widgets/level_up_overlay.dart';
 import '../../features/onboarding/walkthrough_overlay.dart';
 import '../../features/onboarding/walkthrough_targets.dart';
+import 'ui/ui.dart';
 
 /// Bottom Navigation Wrapper.
 ///
-/// Five primary tabs match the design's tab bar; the two lower-traffic
-/// destinations (Thống kê, Bạn bè) live behind a "Thêm" sheet so the row never
-/// overflows. Every tab is wrapped in [Expanded], so it divides the width
-/// evenly regardless of label length — that was the source of the 51px overflow.
+/// Five primary tabs match the app's primary routes; secondary destinations
+/// (Thống kê, Cấp độ) live behind the "Thêm" sheet. Every tab sits inside an
+/// [Expanded] cell with a minimum 48 dp touch target, outlined/filled icon
+/// contrast, semantic selected state, and clean [SafeArea] handling for both
+/// gesture navigation and 3-button navigation bars.
 ///
 /// As the shell wrapping every authenticated screen, it also hosts the single
-/// level-up listener: when levelNotifierProvider reports a level increase (from
-/// a water log OR an achievement claim), it shows [LevelUpOverlay] once.
+/// level-up listener: when [levelNotifierProvider] reports a level increase
+/// (from a water log or an achievement claim), it shows [LevelUpOverlayHost]
+/// once.
 class BottomNavigationWrapper extends ConsumerStatefulWidget {
   final Widget child;
 
   const BottomNavigationWrapper({super.key, required this.child});
 
   static const tabs = [
-    (icon: Icons.water_drop, label: 'Nước', route: '/'),
-    (icon: Icons.chat_bubble, label: 'Chat', route: '/coach'),
-    (icon: Icons.track_changes, label: 'Nhiệm vụ', route: '/missions'),
-    (icon: Icons.people, label: 'Bạn bè', route: '/friends'),
-    (icon: Icons.person, label: 'Hồ sơ', route: '/profile'),
+    (
+      icon: Icons.water_drop,
+      outlinedIcon: Icons.water_drop_outlined,
+      label: 'Nước',
+      route: '/',
+    ),
+    (
+      icon: Icons.chat_bubble,
+      outlinedIcon: Icons.chat_bubble_outline,
+      label: 'Chat',
+      route: '/coach',
+    ),
+    (
+      icon: Icons.flag,
+      outlinedIcon: Icons.flag_outlined,
+      label: 'Nhiệm vụ',
+      route: '/missions',
+    ),
+    (
+      icon: Icons.people,
+      outlinedIcon: Icons.people_outline,
+      label: 'Bạn bè',
+      route: '/friends',
+    ),
+    (
+      icon: Icons.person,
+      outlinedIcon: Icons.person_outline,
+      label: 'Hồ sơ',
+      route: '/profile',
+    ),
   ];
 
   /// Destinations reachable via the "Thêm" sheet.
   static const moreRoutes = [
-    (icon: Icons.show_chart, label: 'Thống kê', route: '/stats'),
-    (icon: Icons.emoji_events, label: 'Cấp độ', route: '/level'),
+    (
+      icon: Icons.show_chart,
+      outlinedIcon: Icons.show_chart,
+      label: 'Thống kê',
+      route: '/stats',
+    ),
+    (
+      icon: Icons.emoji_events,
+      outlinedIcon: Icons.emoji_events_outlined,
+      label: 'Cấp độ',
+      route: '/level',
+    ),
   ];
 
   @override
@@ -76,7 +115,7 @@ class _BottomNavigationWrapperState
 
   @override
   Widget build(BuildContext context) {
-    // Single place every XP source funnels through → one celebration trigger.
+    // Single place every XP source funnels through -> one celebration trigger.
     ref.listen(levelNotifierProvider, (prev, next) {
       final event = next.valueOrNull?.pendingLevelUp;
       if (event == null) return;
@@ -115,99 +154,70 @@ class _BottomNavigationWrapperState
     // Highlight "Thêm" when a sheet destination is active.
     final onMoreRoute = moreRoutes.any((t) => t.route == location);
 
-    // No FAB here: the Home screen owns the Smart Scan FAB (matching the
-    // design's home-only placement). Providing one here too stacked a second
-    // camera button over the rightmost tabs.
     return Scaffold(
       body: widget.child,
-
-      // Bottom Navigation Bar
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: AppColors.background.withValues(alpha: 0.85),
-          border: const Border(
-            top: BorderSide(color: Color(0xFF38BDF8), width: 0.12),
-          ),
-        ),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(4, 10, 4, 32),
-            child: Row(
-              children: [
-                for (int index = 0; index < tabs.length; index++)
-                  Expanded(
-                    child: _NavItem(
-                      key: _tabKeys[index],
-                      icon: tabs[index].icon,
-                      label: tabs[index].label,
-                      isSelected: selectedIndex == index && !onMoreRoute,
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        context.go(tabs[index].route);
-                      },
-                    ),
-                  ),
-                // "Thêm" — opens the overflow destinations
-                Expanded(
-                  child: _NavItem(
-                    key: WalkthroughTargets.more,
-                    icon: Icons.more_horiz,
-                    label: 'Thêm',
-                    isSelected: onMoreRoute,
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      _showMoreSheet(context);
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+      bottomNavigationBar: WafubiBottomNavBar(
+        selectedIndex: selectedIndex,
+        onMoreRoute: onMoreRoute,
+        tabKeys: _tabKeys,
+        onSelectTab: (route) {
+          HapticFeedback.lightImpact();
+          context.go(route);
+        },
+        onOpenMore: () {
+          HapticFeedback.lightImpact();
+          _showMoreSheet(context, location);
+        },
       ),
     );
   }
 
-  /// Bottom sheet listing the secondary destinations (Thống kê, Bạn bè).
-  void _showMoreSheet(BuildContext context) {
+  /// Bottom sheet listing the secondary destinations (Thống kê, Cấp độ).
+  void _showMoreSheet(BuildContext context, String currentLocation) {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetContext) => SafeArea(
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => AppBottomSheetScaffold(
+        title: 'Thêm mục',
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.sm,
+          AppSpacing.md,
+          AppSpacing.md,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(height: 12),
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.textSecondary.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 8),
-            for (final dest in moreRoutes)
-              ListTile(
-                leading: Icon(dest.icon, color: AppColors.cyan),
-                title: Text(
-                  dest.label,
-                  style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                  ),
+            for (int i = 0; i < moreRoutes.length; i++)
+              AppListRow(
+                leading: Icon(
+                  currentLocation == moreRoutes[i].route
+                      ? moreRoutes[i].icon
+                      : moreRoutes[i].outlinedIcon,
+                  color: currentLocation == moreRoutes[i].route
+                      ? AppColors.cyan
+                      : AppColors.textSecondary,
+                  size: 22,
                 ),
+                title: moreRoutes[i].label,
+                trailing: currentLocation == moreRoutes[i].route
+                    ? const Icon(
+                        Icons.check_rounded,
+                        color: AppColors.cyan,
+                        size: 20,
+                      )
+                    : const Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppColors.textSecondary,
+                        size: 20,
+                      ),
+                showDivider: i < moreRoutes.length - 1,
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   HapticFeedback.lightImpact();
-                  context.go(dest.route);
+                  context.go(moreRoutes[i].route);
                 },
               ),
-            const SizedBox(height: 8),
           ],
         ),
       ),
@@ -215,47 +225,182 @@ class _BottomNavigationWrapperState
   }
 }
 
-/// Individual Navigation Item
-class _NavItem extends StatelessWidget {
+/// Reusable bottom navigation bar widget rendered by [BottomNavigationWrapper]
+/// and testable directly across screen sizes, insets, and text scales.
+class WafubiBottomNavBar extends StatelessWidget {
+  final int selectedIndex;
+  final bool onMoreRoute;
+  final List<Key?> tabKeys;
+  final ValueChanged<String> onSelectTab;
+  final VoidCallback onOpenMore;
+
+  const WafubiBottomNavBar({
+    super.key,
+    required this.selectedIndex,
+    required this.onMoreRoute,
+    required this.tabKeys,
+    required this.onSelectTab,
+    required this.onOpenMore,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const tabs = BottomNavigationWrapper.tabs;
+    final width = MediaQuery.sizeOf(context).width;
+    // Uniform scale cap across ALL tabs together so labels stay the exact same
+    // size on every tab (1.15 on 380+ dp phones, 1.0 on narrow 320-360 dp
+    // screens so "Nhiệm vụ" fits completely without clipping).
+    final maxNavScale = width < 380 ? 1.0 : 1.15;
+    final tightTracking = width < 380 ? -0.35 : -0.1;
+
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: maxNavScale,
+      child: Material(
+        color: AppColors.navBarBackground,
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            border: Border(
+              top: BorderSide(color: AppColors.dividerColor, width: 1),
+            ),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 0,
+                vertical: 6,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  for (int index = 0; index < tabs.length; index++)
+                    Expanded(
+                      child: _NavItem(
+                        key: index < tabKeys.length ? tabKeys[index] : null,
+                        icon: tabs[index].icon,
+                        outlinedIcon: tabs[index].outlinedIcon,
+                        label: tabs[index].label,
+                        isSelected: selectedIndex == index && !onMoreRoute,
+                        letterSpacing: tightTracking,
+                        onTap: () => onSelectTab(tabs[index].route),
+                      ),
+                    ),
+                  Expanded(
+                    child: _NavItem(
+                      key: WalkthroughTargets.more,
+                      icon: Icons.more_horiz_rounded,
+                      outlinedIcon: Icons.more_horiz_rounded,
+                      label: 'Thêm',
+                      isSelected: onMoreRoute,
+                      letterSpacing: tightTracking,
+                      onTap: onOpenMore,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Individual bottom navigation item with outline/filled icon swap, 48 dp
+/// minimum touch target, visible focus state, and selected semantics.
+class _NavItem extends StatefulWidget {
   final IconData icon;
+  final IconData outlinedIcon;
   final String label;
   final bool isSelected;
+  final double letterSpacing;
   final VoidCallback onTap;
 
   const _NavItem({
     super.key,
     required this.icon,
+    required this.outlinedIcon,
     required this.label,
     required this.isSelected,
+    this.letterSpacing = 0.0,
     required this.onTap,
   });
 
   @override
+  State<_NavItem> createState() => _NavItemState();
+}
+
+class _NavItemState extends State<_NavItem> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
-    final color = isSelected ? AppColors.cyan : AppColors.textSecondary;
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: color, size: 22),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.visible,
-              softWrap: false,
-              textAlign: TextAlign.center,
-              style: AppTextStyles.caption.copyWith(
-                fontSize: 10,
-                color: color,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+    final color =
+        widget.isSelected ? AppColors.navIconActive : AppColors.navIconInactive;
+    final displayIcon = widget.isSelected ? widget.icon : widget.outlinedIcon;
+
+    return Semantics(
+      button: true,
+      selected: widget.isSelected,
+      label: widget.label,
+      excludeSemantics: true,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: AppSpacing.minTouchTarget,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: AppRadius.surfaceAll,
+            side: _focused
+                ? const BorderSide(color: AppColors.cyanLight, width: 2)
+                : BorderSide.none,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onTap,
+            onFocusChange: (value) => setState(() => _focused = value),
+            borderRadius: AppRadius.surfaceAll,
+            focusColor: AppColors.cyanLight.withValues(alpha: 0.14),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  AnimatedContainer(
+                    duration: AppMotion.resolve(context, AppMotion.fast),
+                    curve: AppMotion.standardCurve,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: widget.isSelected ? 10 : 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: widget.isSelected
+                          ? AppColors.surfaceLight
+                          : Colors.transparent,
+                      borderRadius: AppRadius.pill,
+                    ),
+                    child: Icon(displayIcon, color: color, size: 22),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    widget.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.clip,
+                    textAlign: TextAlign.center,
+                    style: AppTextStyles.navLabel.copyWith(
+                      color: color,
+                      letterSpacing: widget.letterSpacing,
+                      fontWeight:
+                          widget.isSelected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

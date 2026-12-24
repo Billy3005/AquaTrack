@@ -25,41 +25,52 @@ class LivingDrop extends StatefulWidget {
 }
 
 class _LivingDropState extends State<LivingDrop> with TickerProviderStateMixin {
-  late AnimationController _waveController;
-  late AnimationController _breathingController;
-  late Animation<double> _waveAnimation;
-  late Animation<double> _breathingAnimation;
+  AnimationController? _waveController;
+  AnimationController? _breathingController;
+  Animation<double>? _waveAnimation;
+  Animation<double>? _breathingAnimation;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (reduce) {
+      _waveController?.stop();
+      _waveController?.dispose();
+      _waveController = null;
+      _waveAnimation = null;
 
-    // Wave animation for water surface
-    _waveController = AnimationController(
-      duration: const Duration(seconds: 3),
-      vsync: this,
-    )..repeat();
+      _breathingController?.stop();
+      _breathingController?.dispose();
+      _breathingController = null;
+      _breathingAnimation = null;
+    } else if (_waveController == null) {
+      _waveController = AnimationController(
+        duration: const Duration(seconds: 3),
+        vsync: this,
+      )..repeat();
 
-    // Breathing animation for glow effect
-    _breathingController = AnimationController(
-      duration: const Duration(milliseconds: 2500),
-      vsync: this,
-    )..repeat(reverse: true);
+      _breathingController = AnimationController(
+        duration: const Duration(milliseconds: 2500),
+        vsync: this,
+      )..repeat(reverse: true);
 
-    _waveAnimation = Tween<double>(
-      begin: 0.0,
-      end: 2 * math.pi,
-    ).animate(CurvedAnimation(parent: _waveController, curve: Curves.linear));
+      _waveAnimation = Tween<double>(
+        begin: 0.0,
+        end: 2 * math.pi,
+      ).animate(
+          CurvedAnimation(parent: _waveController!, curve: Curves.linear));
 
-    _breathingAnimation = Tween<double>(begin: 0.8, end: 1.0).animate(
-      CurvedAnimation(parent: _breathingController, curve: Curves.easeInOut),
-    );
+      _breathingAnimation = Tween<double>(begin: 0.8, end: 1.0).animate(
+        CurvedAnimation(parent: _breathingController!, curve: Curves.easeInOut),
+      );
+    }
   }
 
   @override
   void dispose() {
-    _waveController.dispose();
-    _breathingController.dispose();
+    _waveController?.dispose();
+    _breathingController?.dispose();
     super.dispose();
   }
 
@@ -91,12 +102,12 @@ class _LivingDropState extends State<LivingDrop> with TickerProviderStateMixin {
         alignment: Alignment.center,
         children: [
           // Glow effect for goal state
-          if (widget.showGlow && isGoal)
+          if (widget.showGlow && isGoal && _breathingAnimation != null)
             AnimatedBuilder(
-              animation: _breathingAnimation,
+              animation: _breathingAnimation!,
               builder: (context, child) {
                 return Transform.scale(
-                  scale: _breathingAnimation.value,
+                  scale: _breathingAnimation!.value,
                   child: Container(
                     width: widget.size + 40,
                     height: widget.size + 40,
@@ -119,20 +130,30 @@ class _LivingDropState extends State<LivingDrop> with TickerProviderStateMixin {
           SizedBox(
             width: widget.size,
             height: widget.size * 1.13,
-            child: AnimatedBuilder(
-              animation: _waveAnimation,
-              builder: (context, child) {
-                return CustomPaint(
-                  size: Size(widget.size, widget.size * 1.13),
-                  painter: LivingDropPainter(
-                    percent: pct,
-                    waveOffset: _waveAnimation.value,
-                    fillColor: _getFillColor(),
-                    secondaryColor: _getSecondaryColor(),
+            child: _waveAnimation == null
+                ? CustomPaint(
+                    size: Size(widget.size, widget.size * 1.13),
+                    painter: LivingDropPainter(
+                      percent: pct,
+                      waveOffset: 0,
+                      fillColor: _getFillColor(),
+                      secondaryColor: _getSecondaryColor(),
+                    ),
+                  )
+                : AnimatedBuilder(
+                    animation: _waveAnimation!,
+                    builder: (context, child) {
+                      return CustomPaint(
+                        size: Size(widget.size, widget.size * 1.13),
+                        painter: LivingDropPainter(
+                          percent: pct,
+                          waveOffset: _waveAnimation!.value,
+                          fillColor: _getFillColor(),
+                          secondaryColor: _getSecondaryColor(),
+                        ),
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
 
           // Label and sublabel
