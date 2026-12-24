@@ -359,8 +359,17 @@ def test_logged_at_rejects_naive_and_too_old_but_forgives_a_fast_clock(
             ).status_code
             == 422
         )
-        # Older than 7 days -> 422
-        too_old = (now_vn - timedelta(days=7, minutes=1)).isoformat()
+        # Two weeks without a connection -> still saved, on its own day
+        offline = (now_vn - timedelta(days=14)).isoformat()
+        assert (
+            client.post(
+                "/api/v1/intake/",
+                json={"volume_ml": 250, "logged_at": offline},
+            ).status_code
+            == 201
+        )
+        # Older than a sign-in can last -> 422
+        too_old = (now_vn - timedelta(days=30, minutes=1)).isoformat()
         assert (
             client.post(
                 "/api/v1/intake/",

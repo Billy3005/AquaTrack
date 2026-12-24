@@ -3,6 +3,7 @@ from typing import Dict, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.core.config import settings
 from app.core.time_utils import now_utc, to_utc
 
 # Single source of truth for accepted liquid types and their hydration factors.
@@ -19,7 +20,9 @@ HYDRATION_FACTORS: Dict[str, float] = {
     "other": 0.9,
 }
 
-MAX_LOGGED_AT_PAST = timedelta(days=7)
+# As long as a sign-in lasts without a connection, so drinks logged offline are
+# never too old to be accepted.
+MAX_LOGGED_AT_PAST = timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
 
 
 def _validate_liquid_type(value: str) -> str:
@@ -57,7 +60,9 @@ class IntakeLogCreate(BaseModel):
         dt_utc = v.astimezone(timezone.utc)
         now = now_utc()
         if dt_utc < now - MAX_LOGGED_AT_PAST:
-            raise ValueError("logged_at cannot be older than 7 days")
+            raise ValueError(
+                f"logged_at cannot be older than {MAX_LOGGED_AT_PAST.days} days"
+            )
         # A phone clock that runs fast must not cost the user their drink.
         return min(dt_utc, now)
 

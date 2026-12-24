@@ -59,6 +59,9 @@ class CRUDIntakeLog(CRUDBase[IntakeLog, IntakeLogCreate, IntakeLogUpdate]):
         this user (including under a concurrent insert race), returns the
         existing row with ``created=False`` and awards nothing twice.
         """
+        # Drinks sent together take turns, or each would read the day's XP
+        # before the others are saved and pass the daily cap.
+        lock_user(db, user_id)
         if obj_in.client_log_id is not None:
             existing = self.get_by_client_log_id(
                 db, user_id=user_id, client_log_id=obj_in.client_log_id

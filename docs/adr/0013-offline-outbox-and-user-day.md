@@ -24,7 +24,7 @@ Three reliability bugs affected live Wafubi users across logging, day rollovers,
 ## Decision
 
 ### 1. Idempotent Backend Logging & Offline Timestamps
-- `POST /api/v1/intake/` accepts optional `client_log_id` (8–64 chars, `[A-Za-z0-9_-]`) and optional timezone-aware `logged_at` (at most 7 days old; naive values rejected with 422; a time ahead of the server's, from a phone clock running fast, is stored as the server's time).
+- `POST /api/v1/intake/` accepts optional `client_log_id` (8–64 chars, `[A-Za-z0-9_-]`) and optional timezone-aware `logged_at` (at most as old as a refresh token lives, 30 days; naive values rejected with 422; a time ahead of the server's, from a phone clock running fast, is stored as the server's time).
 - `intake_logs` adds nullable `client_log_id` and a unique index `uq_intake_logs_user_client_log_id` on `(user_id, client_log_id)` (allowing unlimited `NULL` rows for app 1.0.2 compatibility). Added via idempotent startup migration `_ensure_intake_log_columns()` in `app/core/database.py` safe on Postgres and SQLite.
 - Duplicate `(user_id, client_log_id)`—including concurrent races catching `IntegrityError`—returns the existing row with HTTP 201 and re-runs no side effects (no duplicate XP, coins, summary, streak, or referral credit).
 - Raised volume cap to 5,000 ml in intake schemas and `mcp_server/server.py`. Removed `POST /api/v1/intake/debug`.
