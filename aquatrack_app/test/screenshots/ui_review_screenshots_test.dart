@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../features/auth/auth_screens_test.dart' show tapText;
+import '../features/body_map/body_map_test.dart' show bodyMapApp;
 import '../features/home/home_test_helpers.dart';
 import '../features/profile/body_info_test_helpers.dart';
 
@@ -444,6 +445,27 @@ void main() {
       await shot(key, '6_edit');
       await tap('Vừa');
       await shot(key, '7_edit_end');
+    });
+
+    testWidgets('body map $suffix', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(key: key, child: bodyMapApp(scale: scale)),
+      );
+      await tester.pumpAndSettle();
+      for (final (i, part) in ['', 'Phổi', 'Thận', 'Da'].indexed) {
+        if (part.isNotEmpty) await tapText(tester, part);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await _capturePng(
+          tester,
+          boundaryKey: key,
+          filename: 'map_${i}_$suffix.png',
+        );
+      }
     });
 
     testWidgets('walkthrough $suffix', (tester) async {

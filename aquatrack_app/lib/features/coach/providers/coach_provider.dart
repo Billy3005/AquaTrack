@@ -6,7 +6,6 @@ import '../../../features/auth/presentation/providers/auth_providers.dart';
 import '../../../shared/storage/hive_storage_service.dart';
 import '../../home/providers/home_provider.dart';
 import '../../level/providers/level_provider.dart';
-import '../../body_map/providers/body_map_provider.dart';
 import '../models/chat_message.dart';
 
 part 'coach_provider.g.dart';
@@ -272,7 +271,8 @@ class CoachNotifier extends _$CoachNotifier {
       dailyGoal: todaysSummary?.dailyGoalMl ?? 2000,
       recentAchievements: recentAchievements,
       overallHealthStatus:
-          ref.read(bodyMapNotifierProvider.notifier).overallHealthMessage,
+          'Hôm nay bạn đã uống ${todaysSummary?.totalEffectiveMl ?? 0} trên '
+          '${todaysSummary?.dailyGoalMl ?? 2000} ml.',
     );
   }
 

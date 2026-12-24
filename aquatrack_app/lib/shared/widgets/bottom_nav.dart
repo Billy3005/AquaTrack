@@ -78,6 +78,12 @@ class BottomNavigationWrapper extends ConsumerStatefulWidget {
       label: 'Cấp độ',
       route: '/level',
     ),
+    (
+      icon: Icons.accessibility_new_rounded,
+      outlinedIcon: Icons.accessibility_new_rounded,
+      label: 'Nước trong cơ thể',
+      route: '/body',
+    ),
   ];
 
   @override

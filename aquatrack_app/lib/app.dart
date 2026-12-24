@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/config/app_config.dart';
 import 'features/splash/splash_screen.dart';
+import 'features/body_map/body_map_screen.dart';
 import 'features/auth/forgot_password_screen.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/register_screen.dart';
@@ -125,6 +126,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/level',
             pageBuilder: (context, state) =>
                 const NoTransitionPage(child: LevelScreenRedesign()),
+          ),
+          GoRoute(
+            path: '/body',
+            pageBuilder: (context, state) =>
+                const NoTransitionPage(child: BodyMapScreen()),
           ),
           GoRoute(
             path: '/profile',

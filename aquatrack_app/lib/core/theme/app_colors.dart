@@ -106,11 +106,18 @@ class AppColors {
   /// Modal barrier scrim.
   static const Color overlay = Color(0x99000000);
 
-  // ── Organ / Body-Map Semantic Colors ────────────────────────────────────────
-  static const Color organBrain = Color(0xFF4CAF50);
-  static const Color organKidney = cyan;
-  static const Color organHeart = error;
-  static const Color organSkin = xpPurple;
+  // ── Body map ────────────────────────────────────────────────────────────────
+  static const Color bodyTop = Color(0xFF21405E);
+  static const Color bodyBottom = Color(0xFF16304A);
+  static const Color bodyWaterTop = Color(0xFF0899BF);
+  static const Color bodyWaterBottom = Color(0xFF0A4F74);
+  static const Color organTop = Color(0xFFA9E4F0);
+  static const Color organBottom = Color(0xFF5FB4CC);
+  static const Color organDimTop = Color(0xFF4FA3BB);
+  static const Color organDimBottom = Color(0xFF357F99);
+  static const Color organActiveBottom = Color(0xFFA5EAF6);
+  static const Color organEdge = Color(0xFF0B2E45);
+  static const Color organDetail = Color(0xFF0E3A52);
 
   // ── Drop State Colors (HomeStateHelper) ─────────────────────────────────────
   static const Color dropDehydrated = Color(0xFF1A2A3A);

@@ -82,7 +82,7 @@ class WalkthroughHost {
     WalkthroughStep(
       targetKey: WalkthroughTargets.more,
       title: 'Xem thêm',
-      body: 'Thống kê và Cấp độ nằm trong nút "Thêm".',
+      body: 'Thống kê, Cấp độ và Nước trong cơ thể nằm trong nút "Thêm".',
     ),
   ];
 
