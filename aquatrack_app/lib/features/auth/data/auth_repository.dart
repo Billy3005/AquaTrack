@@ -285,8 +285,15 @@ class AuthRepositoryImpl extends BaseRepository implements AuthRepository {
     } catch (e) {
       AppLogger.error(_tag, 'Token refresh failed', e);
 
-      // If refresh fails, logout user
-      await logout();
+      // Only log out when the server explicitly rejects the refresh token
+      // (401/403) or no refresh token exists. Keep the session on network
+      // errors, timeouts, or 5xx so offline users are never logged out.
+      final isRejected = (e is ApiException &&
+              (e.statusCode == 401 || e.statusCode == 403)) ||
+          (e is AuthException && e.code == 'NO_REFRESH_TOKEN');
+      if (isRejected) {
+        await logout();
+      }
       throw ErrorHandler.handleError(e);
     }
   }
@@ -309,7 +316,10 @@ class AuthRepositoryImpl extends BaseRepository implements AuthRepository {
           } catch (e) {
             AppLogger.warning(
                 _tag, 'Token refresh failed during auth check', e);
-            return false;
+            // If tokens were cleared (401/403 rejection), user is logged out.
+            // If tokens are still present (offline/5xx), stay signed in so Home
+            // can open from cache + outbox.
+            return await _authStorage.isAuthenticated();
           }
         }
       }

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../home/providers/home_provider.dart';
 import '../providers/log_drink_provider.dart';
 import '../widgets/drink_type_chips.dart';
 import '../widgets/amount_stepper.dart';
@@ -152,29 +153,46 @@ class LogDrinkScreen extends ConsumerWidget {
 
   Future<void> _logDrink(BuildContext context, WidgetRef ref) async {
     try {
-      await ref.read(logDrinkNotifierProvider.notifier).submitLog();
+      final outcome =
+          await ref.read(logDrinkNotifierProvider.notifier).submitLog();
+      if (!context.mounted || outcome == null) return;
 
-      // Show success feedback
-      if (context.mounted) {
+      if (outcome.status == DrinkLogResultStatus.refused) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('✅ Đã ghi nhận thành công!'),
-            backgroundColor: AppColors.success,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+            content: Text(
+              outcome.errorMessage ?? 'Máy chủ từ chối mục này.',
             ),
+            backgroundColor: AppColors.error,
           ),
         );
-
-        // Close screen and return to home
-        context.pop();
+        return;
       }
+
+      final message = outcome.status == DrinkLogResultStatus.confirmed
+          ? (outcome.xpEarned > 0
+              ? 'Đã ghi nhận thành công! +${outcome.xpEarned} XP'
+              : 'Đã ghi nhận thành công!')
+          : 'Đã ghi nhận — đang chờ mạng, sẽ tự lưu';
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      );
+
+      // Close screen and return to home
+      context.pop();
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('❌ Lỗi: $e'),
+            content: Text('Lỗi: $e'),
             backgroundColor: AppColors.error,
           ),
         );

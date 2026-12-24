@@ -1,6 +1,15 @@
 import uuid
 
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+)
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -11,9 +20,23 @@ class IntakeLog(Base):
     """Model for individual water intake logs"""
 
     __tablename__ = "intake_logs"
+    __table_args__ = (
+        # Enforces per-user idempotency for offline outbox retries; NULLs stay
+        # distinct on both Postgres and SQLite so app 1.0.2 logs without an ID
+        # continue working unchanged.
+        Index(
+            "uq_intake_logs_user_client_log_id",
+            "user_id",
+            "client_log_id",
+            unique=True,
+        ),
+    )
 
     # Primary key
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()), index=True)
+
+    # Client-generated idempotency key (optional; NULL for app 1.0.2 clients)
+    client_log_id = Column(String(64), nullable=True)
 
     # Foreign key to user
     user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)

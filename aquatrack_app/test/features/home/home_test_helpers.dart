@@ -52,6 +52,9 @@ class StubHomeNotifier extends HomeNotifier {
   }
 
   @override
+  Future<void> deleteRefusedLog(String localId) async {}
+
+  @override
   Future<void> refresh() async {
     state = AsyncValue.data(await loader());
   }
@@ -143,15 +146,18 @@ class FakeIntakeRepository extends IntakeRepository {
     String? location,
     String? moodBefore,
     String source = 'manual',
+    String? clientLogId,
+    DateTime? loggedAt,
   }) async {
     createCalls++;
     if (onCreate != null) {
       return onCreate!(volumeMl, liquidType);
     }
-    final now = DateTime.now();
+    final now = loggedAt ?? DateTime.now();
     final created = core_models.IntakeLog(
       id: 'srv_$createCalls',
       userId: 'user_1',
+      clientLogId: clientLogId,
       volumeMl: volumeMl,
       liquidType: liquidType,
       hydrationFactor: 1.0,

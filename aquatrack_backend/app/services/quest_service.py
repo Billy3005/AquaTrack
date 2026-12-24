@@ -8,14 +8,20 @@ and makes resets implicit.
 
 import random
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Callable, Dict, List, Optional, Tuple
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.leveling import calculate_level_from_xp, reconcile_level_coins
+from app.core.time_utils import (
+    PeriodWindow,
+    get_period_window,
+    now_utc,
+    resolve_tz,
+    to_utc,
+)
 from app.models import (
     Conversation,
     DailySummary,
@@ -68,36 +74,8 @@ class QuestDef:
     is_chest: bool = False
 
 
-@dataclass
-class PeriodWindow:
-    start_utc: datetime  # naive UTC, inclusive
-    end_utc: datetime  # naive UTC, exclusive
-    start_date: date  # local, inclusive
-    end_date: date  # local, exclusive
-    key: str
-
-
-def get_period_window(now: datetime, tz_name: str, period: str) -> PeriodWindow:
-    """Compute the current reset window in the user's local timezone."""
-    tz = ZoneInfo(tz_name or "UTC")
-    now_local = now.astimezone(tz)
-
-    if period == "daily":
-        start_local = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
-        end_local = start_local + timedelta(days=1)
-        key = start_local.strftime("%Y-%m-%d")
-    elif period == "weekly":
-        monday = now_local - timedelta(days=now_local.weekday())
-        start_local = monday.replace(hour=0, minute=0, second=0, microsecond=0)
-        end_local = start_local + timedelta(days=7)
-        iso = start_local.isocalendar()
-        key = f"{iso.year}-W{iso.week:02d}"
-    else:
-        raise ValueError(f"Unknown period: {period}")
-
-    start_utc = start_local.astimezone(timezone.utc).replace(tzinfo=None)
-    end_utc = end_local.astimezone(timezone.utc).replace(tzinfo=None)
-    return PeriodWindow(start_utc, end_utc, start_local.date(), end_local.date(), key)
+# PeriodWindow and get_period_window are imported from app.core.time_utils
+# and re-exported here for callers and tests.
 
 
 # --- progress functions (derived on read) -------------------------------
@@ -365,8 +343,8 @@ def _summary_pct(summary) -> int:
 
 def build_week_strip(db: Session, user: User, now: datetime) -> list:
     """Return a 7-item list describing each day of the current ISO week."""
-    tz = ZoneInfo(user.timezone or "UTC")
-    now_local = now.astimezone(tz)
+    tz = resolve_tz(user.timezone)
+    now_local = to_utc(now).astimezone(tz)
     today_local = now_local.date()
 
     # Monday of the current ISO week.
@@ -430,8 +408,8 @@ def build_week_strip(db: Session, user: User, now: datetime) -> list:
 
 def get_reset_times(now: datetime, tz_name: str) -> dict:
     """ISO-8601 strings for next daily and weekly reset in local timezone."""
-    tz = ZoneInfo(tz_name or "UTC")
-    now_local = now.astimezone(tz)
+    tz = resolve_tz(tz_name)
+    now_local = to_utc(now).astimezone(tz)
 
     next_daily = (now_local + timedelta(days=1)).replace(
         hour=0, minute=0, second=0, microsecond=0
@@ -451,10 +429,8 @@ def get_reset_times(now: datetime, tz_name: str) -> dict:
 
 def _now_utc(now: Optional[datetime]) -> datetime:
     if now is None:
-        return datetime.now(timezone.utc)
-    if now.tzinfo is None:
-        return now.replace(tzinfo=timezone.utc)
-    return now
+        return now_utc()
+    return to_utc(now)
 
 
 def _claimed_keys(db, user_id: str, period_keys: List[str]) -> set:

@@ -297,14 +297,17 @@ async def refresh_access_token(
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
-        # Create new access token
+        # Create new access token and rotate refresh token (sliding 30-day expiry).
+        # App 1.0.2 ignores the extra refresh_token field cleanly.
         access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
         access_token = create_access_token(
             subject=user.id, expires_delta=access_token_expires
         )
+        new_refresh_token = create_refresh_token(subject=user.id)
 
         return {
             "access_token": access_token,
+            "refresh_token": new_refresh_token,
             "token_type": "bearer",
             "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         }

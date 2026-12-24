@@ -1,10 +1,10 @@
 import asyncio
 import os
 import random
-from datetime import datetime
 from typing import Dict, Optional, Tuple
 
 from app.core.config import settings
+from app.core.time_utils import user_now
 
 try:
     import ollama
@@ -384,7 +384,9 @@ Hãy trả lời bằng tiếng Việt thân thiện và khuyến khích.""",
         """Build comprehensive AI context with advanced personalization"""
         total_today = hydration_data.get("total_today", 0)
         log_count = hydration_data.get("log_count", 0)
-        current_hour = datetime.now().hour
+        current_hour = hydration_data.get("current_hour")
+        if current_hour is None:
+            current_hour = user_now(None).hour
 
         # Time context in Vietnamese
         if current_hour < 6:
@@ -598,7 +600,9 @@ Hãy response như AQUA AI coach thông minh với deep understanding về user.
 
         total_today = hydration_data.get("total_today", 0)
         log_count = hydration_data.get("log_count", 0)
-        current_hour = datetime.now().hour
+        current_hour = hydration_data.get("current_hour")
+        if current_hour is None:
+            current_hour = user_now(None).hour
 
         user_message_lower = user_message.lower().strip()
 
@@ -738,7 +742,9 @@ Hãy response như AQUA AI coach thông minh với deep understanding về user.
         """Get proactive suggestion based on hydration data"""
         total_today = hydration_data.get("total_today", 0)
         log_count = hydration_data.get("log_count", 0)
-        current_hour = datetime.now().hour
+        current_hour = hydration_data.get("current_hour")
+        if current_hour is None:
+            current_hour = user_now(None).hour
 
         suggestions = []
 

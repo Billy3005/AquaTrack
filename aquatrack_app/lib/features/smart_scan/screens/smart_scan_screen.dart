@@ -10,6 +10,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/repositories/vision_repository.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../home/providers/home_provider.dart';
 import '../../log_drink/providers/log_drink_provider.dart';
 import '../widgets/scan_overlay.dart';
 import '../widgets/scan_controls.dart';
@@ -152,12 +153,26 @@ class _SmartScanScreenState extends ConsumerState<SmartScanScreen>
       final notifier = ref.read(logDrinkNotifierProvider.notifier);
       notifier.selectDrinkType(result.liquidType);
       notifier.setAmount(ml);
-      await notifier.submitLog(source: 'smart_scan');
+      final outcome = await notifier.submitLog(source: 'smart_scan');
 
       if (!mounted) return;
+      if (outcome?.status == DrinkLogResultStatus.refused) {
+        setState(() => _isLogging = false);
+        _showError(outcome?.errorMessage ?? 'Máy chủ từ chối mục này');
+        return;
+      }
+
+      final String message;
+      if (outcome?.status == DrinkLogResultStatus.confirmed) {
+        final xp = outcome?.xpEarned ?? 0;
+        message = xp > 0 ? 'Đã ghi $ml ml 💧  +$xp XP' : 'Đã ghi $ml ml 💧';
+      } else {
+        message = 'Đã ghi $ml ml — đang chờ mạng, sẽ tự lưu';
+      }
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Đã ghi $ml ml 💧  +20 XP'),
+          content: Text(message),
           backgroundColor: AppColors.success,
           behavior: SnackBarBehavior.floating,
         ),

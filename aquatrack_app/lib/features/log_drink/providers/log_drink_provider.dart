@@ -1,12 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../core/constants/app_constants.dart';
-import '../../../core/providers/user_stats_provider.dart';
-import '../../../core/repositories/intake_repository.dart';
 import '../../home/providers/home_provider.dart';
-import '../../level/providers/level_provider.dart';
-import '../../level/providers/level_data_provider.dart';
 
 part 'log_drink_provider.g.dart';
 
@@ -64,50 +59,27 @@ class LogDrinkNotifier extends _$LogDrinkNotifier {
     state = state.copyWith(amountMl: amount);
   }
 
-  /// Submit log directly to IntakeRepository.
-  /// [source] tags where the log came from ('manual_log', 'smart_scan', ...).
-  Future<void> submitLog({String source = 'manual_log'}) async {
-    if (state.amountMl <= 0) return;
+  /// Submit log via the persistent user-scoped outbox so drinks from Log Drink
+  /// and Smart Scan get a UUID `client_log_id` and survive offline/timeouts.
+  Future<DrinkLogOutcome?> submitLog({String source = 'manual_log'}) async {
+    if (state.amountMl <= 0) return null;
 
     state = state.copyWith(isLoading: true);
 
     try {
-      final intakeRepository = IntakeRepository();
+      final outcome = await ref.read(homeNotifierProvider.notifier).logDrink(
+            volumeMl: state.amountMl,
+            liquidType: state.selectedDrinkType,
+            source: source,
+            awaitFirstAttempt: true,
+          );
 
-      // Create intake log with drink type
-      final result = await intakeRepository.createIntakeLog(
-        volumeMl: state.amountMl,
-        liquidType: state.selectedDrinkType,
-        source: source,
-      );
-
-      // Log achievements if any
-      if (result.hasAchievements) {
-        debugPrint(
-            '🏆 LogDrink: Unlocked ${result.achievements.length} achievements!');
+      if (outcome.status == DrinkLogResultStatus.refused) {
+        state = state.copyWith(isLoading: false);
+      } else {
+        state = const LogDrinkState();
       }
-
-      // Reset form sau khi log thành công
-      state = const LogDrinkState();
-
-      // Refresh the server-driven providers so Home (summary + streak) and the
-      // canonical user stats (read by Nhiệm vụ / Profile / Level) reflect this
-      // log immediately — single source of truth, no local recomputation.
-      ref.invalidate(homeNotifierProvider);
-      ref.invalidate(userStatsProvider);
-
-      // Sync the XP bar (Home + Level both read levelNotifierProvider) with the
-      // server-authoritative level_progress from this log, then refresh the
-      // Level screen's achievement catalog.
-      final progress = result.levelProgress;
-      if (progress != null) {
-        ref.read(levelNotifierProvider.notifier).syncFromServer(
-              currentLevel: progress.currentLevel,
-              currentXp: progress.currentXp,
-              nextLevelXp: progress.xpForNextLevel,
-            );
-      }
-      ref.invalidate(levelDataProvider);
+      return outcome;
     } catch (e) {
       state = state.copyWith(isLoading: false);
       rethrow;

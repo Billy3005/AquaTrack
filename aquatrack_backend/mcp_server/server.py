@@ -131,7 +131,7 @@ def get_today_hydration() -> dict:
 def log_water(volume_ml: int, liquid_type: str = "water") -> dict:
     """Log a drink the user just had, then return their updated daily progress.
 
-    `volume_ml` is the physical volume in millilitres (1-2000). `liquid_type`
+    `volume_ml` is the physical volume in millilitres (1-5000). `liquid_type`
     is one of: water, tea, coffee, juice, smoothie, sports_drink, other — the
     hydration factor is applied server-side, so pass the real volume, not an
     adjusted one.
@@ -142,8 +142,8 @@ def log_water(volume_ml: int, liquid_type: str = "water") -> dict:
     """
     if liquid_type not in _LIQUID_TYPES:
         return {"error": f"liquid_type must be one of {list(_LIQUID_TYPES)}"}
-    if not 1 <= volume_ml <= 2000:
-        return {"error": "volume_ml must be between 1 and 2000"}
+    if not 1 <= volume_ml <= 5000:
+        return {"error": "volume_ml must be between 1 and 5000"}
 
     with _client() as client:
         resp = client.post(

@@ -1,5 +1,5 @@
-from datetime import date
-from typing import Any, List, Optional
+from datetime import date, timedelta
+from typing import Any, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
@@ -8,8 +8,18 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import get_current_user_id
-from app.crud.intake_log import intake_log_crud
-from app.models.daily_summary import DailySummary
+from app.core.time_utils import (
+    local_date_of,
+    user_today,
+    utc_bounds_for_local_date,
+    utc_bounds_for_local_range,
+)
+from app.crud.intake_log import (
+    authoritative_total_xp,
+    intake_log_crud,
+    recompute_daily_summary,
+)
+from app.crud.user import user_crud
 from app.models.intake_log import IntakeLog
 from app.schemas.intake_log import (
     HYDRATION_FACTORS,
@@ -40,130 +50,22 @@ class IntakeLogWithAchievements(BaseModel):
 router = APIRouter()
 
 
-@router.post("/debug", status_code=status.HTTP_201_CREATED)
-async def create_intake_log_debug(
-    intake_log_data: IntakeLogCreate,
-    current_user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
-):
-    """
-    Debug endpoint for intake log creation - simple response
-    """
-
-    try:
-        # Create simple intake log
-        db_intake_log = intake_log_crud.create(
-            db=db, obj_in=intake_log_data, user_id=current_user_id
-        )
-
-        # Return simple response to test if creation works
-        return {
-            "success": True,
-            "intake_log_id": db_intake_log.id,
-            "volume_ml": db_intake_log.volume_ml,
-            "effective_volume_ml": db_intake_log.effective_volume_ml,
-        }
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+def _user_tz(db: Session, user_id: str) -> Tuple[Optional[Any], Optional[str]]:
+    user = user_crud.get(db, user_id)
+    return user, (user.timezone if user else None)
 
 
-@router.post(
-    "/", response_model=IntakeLogWithAchievements, status_code=status.HTTP_201_CREATED
-)
-async def create_intake_log(
-    intake_log_data: IntakeLogCreate,
-    current_user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
-):
-    """
-    Create new intake log entry with achievement processing and streak tracking
-    """
-    # Import services here to avoid circular imports
-    # Create intake log (temporarily disable streak for testing)
-    from app.core.leveling import calculate_level_from_xp, reconcile_level_coins
-    from app.crud.user import user_crud
-
-    # Create simple intake log
-    db_intake_log = intake_log_crud.create(
-        db=db, obj_in=intake_log_data, user_id=current_user_id
-    )
-    achievements = []  # No achievements for now
-
-    # Referral (ADR-0007): the referred user's first water log validates their
-    # referral (stamp + welcome bonus). Idempotent and best-effort — never let a
-    # referral hiccup break logging.
-    try:
-        from app.services import referral_service
-
-        referral_service.validate_referral(db, referred_id=current_user_id)
-    except Exception:
-        pass
-
-    # Calculate today's total for UI
-    today_summary_result = (
-        db.query(func.coalesce(func.sum(IntakeLog.effective_volume_ml), 0))
-        .filter(
-            and_(
-                IntakeLog.user_id == current_user_id,
-                func.date(IntakeLog.logged_at) == date.today(),
-            )
-        )
-        .scalar()
-    )
-
-    today_total_ml = int(today_summary_result or 0)
-
-    # Get user info
-    user = user_crud.get(db, current_user_id)
-    daily_goal = user.daily_goal_ml if user else 2000
-
-    # Check if goal achieved today (80% threshold)
-    goal_achieved = today_total_ml >= (daily_goal * 0.8)
-
-    # Upsert today's DailySummary — the single source the streak is derived from.
-    # We only record today's running totals and the goal flag here; the streak
-    # itself is computed canonically by StreakService below (no naive +1 counter,
-    # which used to diverge from the canonical value and confuse the clients).
-    today = date.today()
-    existing_summary = (
-        db.query(DailySummary)
-        .filter(DailySummary.user_id == current_user_id, DailySummary.date == today)
-        .first()
-    )
-    if existing_summary:
-        existing_summary.daily_goal_ml = daily_goal
-        existing_summary.total_volume_ml = today_total_ml
-        existing_summary.total_effective_ml = today_total_ml
-        # Once achieved, stay achieved for the day (don't flip back on edits).
-        if goal_achieved:
-            existing_summary.goal_achieved = True
-    else:
-        db.add(
-            DailySummary(
-                user_id=current_user_id,
-                date=today,
-                daily_goal_ml=daily_goal,
-                total_volume_ml=today_total_ml,
-                total_effective_ml=today_total_ml,
-                goal_achieved=goal_achieved,
-            )
-        )
-    db.commit()
-
-    # Canonical streak (single source of truth, ADR 0004): consume an owned Freeze
-    # to bridge a single missed day, then derive the streak from the DailySummary
-    # history via StreakService and persist it onto the user. Both /quests and
-    # /users/stats read this same stored value, so every screen agrees.
-    current_streak = user.current_streak if user else 0
-    longest_streak = user.longest_streak if user else 0
+def _sync_streak(db: Session, user_id: str, fallback_user=None) -> Tuple[int, int]:
+    current_streak = fallback_user.current_streak if fallback_user else 0
+    longest_streak = fallback_user.longest_streak if fallback_user else 0
     try:
         from app.services.streak_service import StreakService
 
-        StreakService.reconcile_freeze(db, current_user_id)
-        canonical_streak = StreakService.calculate_current_streak(db, current_user_id)
+        StreakService.reconcile_freeze(db, user_id)
+        canonical_streak = StreakService.calculate_current_streak(db, user_id)
         current_streak = canonical_streak
         longest_streak = max(longest_streak, canonical_streak)
-        fresh_user = user_crud.get(db, current_user_id)
+        fresh_user = user_crud.get(db, user_id)
         if fresh_user and (
             fresh_user.current_streak != canonical_streak
             or fresh_user.longest_streak < canonical_streak
@@ -175,53 +77,84 @@ async def create_intake_log(
             db.commit()
     except Exception:
         pass
+    return current_streak, longest_streak
 
-    print(
-        f"MANUAL STREAK: Total: {today_total_ml}/{daily_goal}ml, Goal: {goal_achieved}, Streak: {current_streak}"
+
+@router.post(
+    "/", response_model=IntakeLogWithAchievements, status_code=status.HTTP_201_CREATED
+)
+async def create_intake_log(
+    intake_log_data: IntakeLogCreate,
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    """
+    Create new intake log entry with idempotency, user-timezone day summary,
+    and streak tracking.
+    """
+    from app.core.leveling import calculate_level_from_xp, reconcile_level_coins
+
+    user, tz_name = _user_tz(db, current_user_id)
+
+    db_intake_log, created = intake_log_crud.create_idempotent(
+        db=db, obj_in=intake_log_data, user_id=current_user_id, tz_name=tz_name
     )
+    achievements = []  # No achievements for now
 
-    # Get updated user level progress
+    today = user_today(tz_name)
+    log_day = local_date_of(db_intake_log.logged_at, tz_name)
+
+    if created:
+        # Referral (ADR-0007): the referred user's first water log validates
+        # their referral (stamp + welcome bonus). Best-effort and idempotent.
+        try:
+            from app.services import referral_service
+
+            referral_service.validate_referral(db, referred_id=current_user_id)
+        except Exception:
+            pass
+
+    # Also on a retry: the first attempt may have died after saving the drink
+    # and before updating the day. Recomputing twice changes nothing.
+    if user is not None:
+        recompute_daily_summary(db, user, log_day)
+
+    if created:
+        current_streak, longest_streak = _sync_streak(
+            db, current_user_id, fallback_user=user
+        )
+    else:
+        # Duplicate client_log_id: do not re-run side effects or award anything.
+        current_streak = user.current_streak if user else 0
+        longest_streak = user.longest_streak if user else 0
+
+    today_stats = intake_log_crud.get_daily_stats(
+        db, current_user_id, today, tz_name=tz_name
+    )
+    today_total_ml = today_stats["total_effective_ml"]
+
     user = user_crud.get(db, current_user_id)
+    daily_goal = user.daily_goal_ml if user else 2000
+    goal_achieved = today_total_ml >= (daily_goal * 0.8)
+
     level_progress = None
     if user:
-        # Total XP = intake-log XP + bonus/quest XP (matches /levels/current);
-        # never user.total_xp alone, which would underreport the level.
-        _intake_xp = (
-            db.query(func.sum(IntakeLog.xp_earned + IntakeLog.bonus_xp))
-            .filter(IntakeLog.user_id == current_user_id)
-            .scalar()
-            or 0
-        )
-        _li = calculate_level_from_xp(_intake_xp + (user.total_xp or 0))
-        # Level-Up Rewards (ADR 0008): grant coins for any newly-reached level,
-        # idempotently. The high-water mark uses total_xp, so seed it with the
-        # full XP we just computed before reconciling (intake XP isn't on
-        # user.total_xp). Returns coins_awarded for the celebration to display.
-        _coins_awarded = reconcile_level_coins(
-            db, user, _intake_xp + (user.total_xp or 0)
-        )
-        # Key names must match the Flutter LevelProgress.fromJson parser
-        # (current_xp / xp_for_next_level) — and /levels/current — or the
-        # client silently falls back to 0 / 100 and the XP bar "resets".
+        total_xp = authoritative_total_xp(db, user)
+        _li = calculate_level_from_xp(total_xp)
+        _coins_awarded = reconcile_level_coins(db, user, total_xp) if created else 0
         level_progress = {
             "current_level": _li["level"],
             "current_xp": _li["current_xp"],
             "xp_for_next_level": _li["xp_for_next_level"],
             "progress_percent": _li["progress_percentage"],
             "coins_awarded": _coins_awarded,
+            "current_streak": current_streak,
+            "longest_streak": longest_streak,
+            "goal_achieved_today": goal_achieved,
+            "today_total_ml": today_total_ml,
+            "daily_goal_ml": user.daily_goal_ml or 2000,
         }
-        # Add streak info to level progress
-        level_progress.update(
-            {
-                "current_streak": current_streak,
-                "longest_streak": longest_streak,
-                "goal_achieved_today": goal_achieved,
-                "today_total_ml": today_total_ml,
-                "daily_goal_ml": user.daily_goal_ml or 2000,
-            }
-        )
 
-    # Convert achievements to response format
     achievement_responses = [
         AchievementUnlocked(
             achievement_id=ach["achievement_id"],
@@ -258,19 +191,20 @@ async def get_intake_logs(
     db: Session = Depends(get_db),
 ):
     """
-    Get user's intake logs with optional filters
+    Get user's intake logs with optional filters (in user's local timezone).
     """
-    # Build filters
+    _, tz_name = _user_tz(db, current_user_id)
     filters = [IntakeLog.user_id == current_user_id]
 
     if date_from:
-        filters.append(func.date(IntakeLog.logged_at) >= date_from)
+        start_utc, _ = utc_bounds_for_local_date(date_from, tz_name)
+        filters.append(IntakeLog.logged_at >= start_utc)
     if date_to:
-        filters.append(func.date(IntakeLog.logged_at) <= date_to)
+        _, end_utc = utc_bounds_for_local_date(date_to, tz_name)
+        filters.append(IntakeLog.logged_at < end_utc)
     if liquid_type:
         filters.append(IntakeLog.liquid_type == liquid_type)
 
-    # Query with filters
     query = db.query(IntakeLog).filter(and_(*filters))
     query = query.order_by(IntakeLog.logged_at.desc())
     query = query.offset(skip).limit(limit)
@@ -284,18 +218,13 @@ async def get_today_intake_logs(
     db: Session = Depends(get_db),
 ):
     """
-    Get today's intake logs for current user
+    Get today's intake logs for current user (in user's local timezone).
     """
-    today = date.today()
-    filters = [
-        IntakeLog.user_id == current_user_id,
-        func.date(IntakeLog.logged_at) == today,
-    ]
-
-    query = db.query(IntakeLog).filter(and_(*filters))
-    query = query.order_by(IntakeLog.logged_at.desc())
-
-    return query.all()
+    _, tz_name = _user_tz(db, current_user_id)
+    today = user_today(tz_name)
+    return intake_log_crud.get_by_user_and_date(
+        db, current_user_id, today, tz_name=tz_name
+    )
 
 
 @router.get("/summary/today")
@@ -305,36 +234,18 @@ async def get_today_summary(
 ):
     """
     Get today's intake summary (total volume, effective volume, log count, XP)
+    in the user's local timezone.
     """
-    today = date.today()
-
-    # Query today's logs
-    result = (
-        db.query(
-            func.count(IntakeLog.id).label("log_count"),
-            func.coalesce(func.sum(IntakeLog.volume_ml), 0).label("total_volume"),
-            func.coalesce(func.sum(IntakeLog.effective_volume_ml), 0).label(
-                "total_effective"
-            ),
-            func.coalesce(func.sum(IntakeLog.xp_earned + IntakeLog.bonus_xp), 0).label(
-                "total_xp"
-            ),
-        )
-        .filter(
-            and_(
-                IntakeLog.user_id == current_user_id,
-                func.date(IntakeLog.logged_at) == today,
-            )
-        )
-        .first()
-    )
+    _, tz_name = _user_tz(db, current_user_id)
+    today = user_today(tz_name)
+    stats = intake_log_crud.get_daily_stats(db, current_user_id, today, tz_name=tz_name)
 
     return {
         "date": today,
-        "log_count": result.log_count or 0,
-        "total_volume_ml": result.total_volume or 0,
-        "total_effective_ml": result.total_effective or 0,
-        "total_xp_earned": result.total_xp or 0,
+        "log_count": stats["log_count"],
+        "total_volume_ml": stats["total_volume_ml"],
+        "total_effective_ml": stats["total_effective_ml"],
+        "total_xp_earned": stats["total_xp_earned"],
     }
 
 
@@ -368,7 +279,6 @@ async def get_intake_log(
             status_code=status.HTTP_404_NOT_FOUND, detail="Intake log not found"
         )
 
-    # Check ownership
     if intake_log.user_id != current_user_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -386,24 +296,22 @@ async def update_intake_log(
     db: Session = Depends(get_db),
 ):
     """
-    Update intake log
+    Update intake log and recompute that local day's DailySummary.
+    Preserves the flat XP assigned at creation instead of recalculating by volume.
     """
-    # Get existing log
     intake_log = intake_log_crud.get(db=db, id=intake_log_id)
     if not intake_log:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Intake log not found"
         )
 
-    # Check ownership
     if intake_log.user_id != current_user_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not enough permissions to update this intake log",
         )
 
-    # Recalculate if volume or liquid type changed
-    update_data = intake_log_update.dict(exclude_unset=True)
+    update_data = intake_log_update.model_dump(exclude_unset=True)
 
     if "volume_ml" in update_data or "liquid_type" in update_data:
         new_volume = update_data.get("volume_ml", intake_log.volume_ml)
@@ -413,18 +321,22 @@ async def update_intake_log(
             new_liquid_type, HYDRATION_FACTORS["other"]
         )
         effective_volume = int(new_volume * hydration_factor)
-        base_xp = max(1, new_volume // 100)
 
         update_data.update(
             {
                 "hydration_factor": hydration_factor,
                 "effective_volume_ml": effective_volume,
-                "xp_earned": base_xp,
             }
         )
 
-    # Update log
     updated_log = intake_log_crud.update(db=db, db_obj=intake_log, obj_in=update_data)
+
+    user, tz_name = _user_tz(db, current_user_id)
+    if user is not None:
+        log_day = local_date_of(updated_log.logged_at, tz_name)
+        recompute_daily_summary(db, user, log_day)
+        _sync_streak(db, current_user_id, fallback_user=user)
+
     return updated_log
 
 
@@ -435,24 +347,29 @@ async def delete_intake_log(
     db: Session = Depends(get_db),
 ):
     """
-    Delete intake log
+    Delete intake log and recompute that local day's DailySummary and streak.
     """
-    # Get existing log
     intake_log = intake_log_crud.get(db=db, id=intake_log_id)
     if not intake_log:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Intake log not found"
         )
 
-    # Check ownership
     if intake_log.user_id != current_user_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not enough permissions to delete this intake log",
         )
 
-    # Delete log
+    user, tz_name = _user_tz(db, current_user_id)
+    log_day = local_date_of(intake_log.logged_at, tz_name)
+
     intake_log_crud.remove(db=db, id=intake_log_id)
+
+    if user is not None:
+        recompute_daily_summary(db, user, log_day)
+        _sync_streak(db, current_user_id, fallback_user=user)
+
     return
 
 
@@ -463,13 +380,13 @@ async def get_liquid_types_stats(
     db: Session = Depends(get_db),
 ):
     """
-    Get liquid types distribution for the last N days
+    Get liquid types distribution for the last N local days.
     """
-    from datetime import timedelta
+    _, tz_name = _user_tz(db, current_user_id)
+    end_date = user_today(tz_name)
+    start_date = end_date - timedelta(days=days - 1)
+    start_utc, end_utc = utc_bounds_for_local_range(start_date, end_date, tz_name)
 
-    start_date = date.today() - timedelta(days=days - 1)
-
-    # Query liquid types distribution
     result = (
         db.query(
             IntakeLog.liquid_type,
@@ -480,7 +397,8 @@ async def get_liquid_types_stats(
         .filter(
             and_(
                 IntakeLog.user_id == current_user_id,
-                func.date(IntakeLog.logged_at) >= start_date,
+                IntakeLog.logged_at >= start_utc,
+                IntakeLog.logged_at < end_utc,
             )
         )
         .group_by(IntakeLog.liquid_type)

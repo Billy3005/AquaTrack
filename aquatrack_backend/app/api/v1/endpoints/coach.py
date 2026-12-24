@@ -1,7 +1,7 @@
 import logging
 import random
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -10,8 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import get_current_user_id
+from app.core.time_utils import local_date_of, local_hour_of, user_now, user_today
 from app.crud.conversation import conversation_crud, conversation_session_crud
 from app.crud.intake_log import intake_log_crud
+from app.crud.user import user_crud
 from app.schemas.conversation import (
     ChatMessageRequest,
     ChatMessageResponse,
@@ -67,8 +69,13 @@ async def chat_with_coach(
     context = chat_request.context or {}
 
     # Real hydration context for the acting user (JWT-derived id, never client-supplied)
-    today_stats = intake_log_crud.get_daily_stats(db, current_user_id, date.today())
-    current_hour = datetime.now().hour
+    user = user_crud.get(db, id=current_user_id)
+    tz_name = user.timezone if user else None
+    now_local = user_now(tz_name)
+    today_stats = intake_log_crud.get_daily_stats(
+        db, current_user_id, now_local.date(), tz_name=tz_name
+    )
+    current_hour = now_local.hour
 
     # Generate contextual response using Enhanced AI Coach service with analytics
     response = await ai_coach_service.generate_coach_response(
@@ -95,13 +102,18 @@ async def get_proactive_suggestions(
     """
     Get proactive coaching suggestions based on user patterns
     """
-    today = date.today()
-    current_hour = datetime.now().hour
+    user = user_crud.get(db, id=current_user_id)
+    tz_name = user.timezone if user else None
+    now_local = user_now(tz_name)
+    today = now_local.date()
+    current_hour = now_local.hour
 
     # Get user data
-    today_stats = intake_log_crud.get_daily_stats(db, current_user_id, today)
+    today_stats = intake_log_crud.get_daily_stats(
+        db, current_user_id, today, tz_name=tz_name
+    )
     week_logs = intake_log_crud.get_by_user_date_range(
-        db, current_user_id, today - timedelta(days=7), today
+        db, current_user_id, today - timedelta(days=7), today, tz_name=tz_name
     )
 
     suggestions = []
@@ -186,8 +198,13 @@ async def get_smart_nudges(
     """
     Get smart nudges based on time and user patterns
     """
-    current_hour = datetime.now().hour
-    today_stats = intake_log_crud.get_daily_stats(db, current_user_id, date.today())
+    user = user_crud.get(db, id=current_user_id)
+    tz_name = user.timezone if user else None
+    now_local = user_now(tz_name)
+    current_hour = now_local.hour
+    today_stats = intake_log_crud.get_daily_stats(
+        db, current_user_id, now_local.date(), tz_name=tz_name
+    )
 
     # Time-based nudges
     nudges = []
@@ -278,12 +295,14 @@ async def get_coaching_insights(
     """
     Get data-driven coaching insights
     """
-    end_date = date.today()
+    user = user_crud.get(db, id=current_user_id)
+    tz_name = user.timezone if user else None
+    end_date = user_today(tz_name)
     start_date = end_date - timedelta(days=days - 1)
 
     # Get user data
     week_logs = intake_log_crud.get_by_user_date_range(
-        db, current_user_id, start_date, end_date
+        db, current_user_id, start_date, end_date, tz_name=tz_name
     )
 
     if not week_logs:
@@ -304,7 +323,7 @@ async def get_coaching_insights(
     # Pattern analysis
     hourly_patterns = {}
     for log in week_logs:
-        hour = log.logged_at.hour
+        hour = local_hour_of(log.logged_at, tz_name)
         hourly_patterns[hour] = hourly_patterns.get(hour, 0) + 1
 
     if hourly_patterns:
@@ -322,7 +341,7 @@ async def get_coaching_insights(
     # Volume consistency
     daily_totals = {}
     for log in week_logs:
-        day = log.logged_at.date()
+        day = local_date_of(log.logged_at, tz_name)
         daily_totals[day] = daily_totals.get(day, 0) + log.effective_volume_ml
 
     if len(daily_totals) >= 3:
@@ -393,9 +412,14 @@ async def send_conversation_message(
             db, user_id=current_user_id, session_id=session.session_id, limit=10
         )
 
-        # Get user stats for context
-        today = date.today()
-        today_stats = intake_log_crud.get_daily_stats(db, current_user_id, today)
+        # Get user stats for context (in user's timezone)
+        user = user_crud.get(db, id=current_user_id)
+        tz_name = user.timezone if user else None
+        now_local = user_now(tz_name)
+        today = now_local.date()
+        today_stats = intake_log_crud.get_daily_stats(
+            db, current_user_id, today, tz_name=tz_name
+        )
 
         # Generate AI response using Enhanced AI Coach service with analytics
         ai_response = await ai_coach_service.generate_coach_response(
@@ -404,7 +428,7 @@ async def send_conversation_message(
             hydration_data={
                 "total_today": today_stats["total_effective_ml"],
                 "log_count": today_stats["log_count"],
-                "current_hour": datetime.now().hour,
+                "current_hour": now_local.hour,
             },
             user_id=current_user_id,
             db=db,
