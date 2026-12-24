@@ -36,29 +36,34 @@ class ScanControls extends StatelessWidget {
               vertical: AppSpacing.md,
             ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Semantics(
-                  container: true,
-                  button: true,
-                  label: 'Đóng máy ảnh',
-                  child: Material(
-                    color: AppColors.surface,
-                    shape: const CircleBorder(
-                      side: BorderSide(color: AppColors.borderColor),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: onClose,
-                      customBorder: const CircleBorder(),
-                      child: const SizedBox(
-                        width: AppSpacing.minTouchTarget,
-                        height: AppSpacing.minTouchTarget,
-                        child: Icon(
-                          Icons.close_rounded,
-                          color: AppColors.textPrimary,
-                          size: 22,
+                // Equal sides keep the shutter in the middle of the screen.
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Semantics(
+                      container: true,
+                      button: true,
+                      label: 'Đóng máy ảnh',
+                      child: Material(
+                        color: AppColors.surface,
+                        shape: const CircleBorder(
+                          side: BorderSide(color: AppColors.borderColor),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: onClose,
+                          customBorder: const CircleBorder(),
+                          child: const SizedBox(
+                            width: AppSpacing.minTouchTarget,
+                            height: AppSpacing.minTouchTarget,
+                            child: Icon(
+                              Icons.close_rounded,
+                              color: AppColors.textPrimary,
+                              size: 22,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -101,34 +106,40 @@ class ScanControls extends StatelessWidget {
                     ),
                   ),
                 ),
-                Semantics(
-                  container: true,
-                  button: true,
-                  label: 'Nhập tay lượng nước',
-                  child: Material(
-                    color: AppColors.surface,
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: AppRadius.pill,
-                      side: BorderSide(color: AppColors.borderColor),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: isScanning ? null : onManualEntry,
-                      borderRadius: AppRadius.pill,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minWidth: AppSpacing.minTouchTarget,
-                          minHeight: AppSpacing.minTouchTarget,
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Semantics(
+                      container: true,
+                      button: true,
+                      label: 'Nhập tay lượng nước',
+                      child: Material(
+                        color: AppColors.surface,
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: AppRadius.pill,
+                          side: BorderSide(color: AppColors.borderColor),
                         ),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: AppSpacing.sm,
-                          ),
-                          child: ExcludeSemantics(
-                            child: Center(
-                              child: Text(
-                                'Nhập tay',
-                                style: AppTextStyles.labelLarge,
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: isScanning ? null : onManualEntry,
+                          borderRadius: AppRadius.pill,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: AppSpacing.minTouchTarget,
+                              minHeight: AppSpacing.minTouchTarget,
+                            ),
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: AppSpacing.sm,
+                              ),
+                              child: ExcludeSemantics(
+                                child: Center(
+                                  widthFactor: 1,
+                                  child: Text(
+                                    'Nhập tay',
+                                    style: AppTextStyles.labelLarge,
+                                  ),
+                                ),
                               ),
                             ),
                           ),

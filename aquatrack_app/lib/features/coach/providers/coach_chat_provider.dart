@@ -337,6 +337,22 @@ class CoachChatNotifier extends StateNotifier<ConversationState> {
     }
   }
 
+  /// Takes away a suggestion that has been acted on, so one drink is not logged
+  /// twice.
+  void removeQuickReply(String messageId, QuickReply reply) {
+    state = state.copyWith(
+      messages: [
+        for (final m in state.messages)
+          m.id == messageId
+              ? m.copyWith(
+                  quickReplies:
+                      m.quickReplies.where((r) => r.id != reply.id).toList(),
+                )
+              : m,
+      ],
+    );
+  }
+
   /// Clear current conversation immediately and reset to the first-open state.
   void clearConversation() {
     _sessionGeneration++;

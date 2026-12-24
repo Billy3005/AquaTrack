@@ -95,13 +95,18 @@ class _CoachScreenRedesignState extends ConsumerState<CoachScreenRedesign> {
     await notifier.sendMessage(trimmed);
   }
 
-  Future<void> _handleQuickReply(QuickReply reply) async {
+  Future<void> _handleQuickReply(QuickReply reply, {String? messageId}) async {
     HapticFeedback.lightImpact();
     final intent = parseCoachQuickReplyAction(reply);
 
     switch (intent.kind) {
       case CoachQuickReplyKind.logWater:
-        await _logWaterFromQuickReply(intent.volumeMl!);
+        final saved = await _logWaterFromQuickReply(intent.volumeMl!);
+        if (saved && messageId != null) {
+          ref
+              .read(coachChatNotifierProvider.notifier)
+              .removeQuickReply(messageId, reply);
+        }
         break;
       case CoachQuickReplyKind.openStats:
         _navigate('/stats');
@@ -126,10 +131,11 @@ class _CoachScreenRedesignState extends ConsumerState<CoachScreenRedesign> {
     context.go(route);
   }
 
-  Future<void> _logWaterFromQuickReply(int ml) async {
+  /// Whether the drink is saved, on the server or on this phone.
+  Future<bool> _logWaterFromQuickReply(int ml) async {
     // Saving can take a few seconds; a second tap meanwhile is not a second
     // drink.
-    if (_isLoggingWater) return;
+    if (_isLoggingWater) return false;
     _isLoggingWater = true;
     try {
       final outcome = await ref.read(homeNotifierProvider.notifier).logDrink(
@@ -138,14 +144,14 @@ class _CoachScreenRedesignState extends ConsumerState<CoachScreenRedesign> {
             source: 'coach',
             awaitFirstAttempt: true,
           );
-      if (!mounted) return;
+      if (!mounted) return false;
 
       if (outcome.status == DrinkLogResultStatus.refused) {
         AppSnackBar.showError(
           context,
           outcome.errorMessage ?? 'Không thể lưu lần uống này.',
         );
-        return;
+        return false;
       }
 
       final formatted = HomeFormatters.formatMl(ml);
@@ -160,6 +166,7 @@ class _CoachScreenRedesignState extends ConsumerState<CoachScreenRedesign> {
           'Đã lưu trên máy. Sẽ gửi khi có mạng.',
         );
       }
+      return true;
     } catch (e) {
       if (mounted) {
         AppSnackBar.showError(
@@ -170,6 +177,7 @@ class _CoachScreenRedesignState extends ConsumerState<CoachScreenRedesign> {
           ),
         );
       }
+      return false;
     } finally {
       _isLoggingWater = false;
     }
@@ -299,7 +307,8 @@ class _CoachScreenRedesignState extends ConsumerState<CoachScreenRedesign> {
           // Buttons under older answers are about a moment that has passed.
           showQuickReplies:
               position == messages.length - 1 && !state.isAiTyping,
-          onQuickReplyTap: _handleQuickReply,
+          onQuickReplyTap: (reply) =>
+              _handleQuickReply(reply, messageId: message.id),
           onRetry: message.sendFailed
               ? () => ref
                   .read(coachChatNotifierProvider.notifier)

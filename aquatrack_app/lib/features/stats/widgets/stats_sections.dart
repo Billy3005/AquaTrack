@@ -58,6 +58,7 @@ class StatsSummaryMetrics extends StatelessWidget {
 
         if (stackVertically) {
           return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (int i = 0; i < tiles.length; i++) ...[
                 tiles[i],

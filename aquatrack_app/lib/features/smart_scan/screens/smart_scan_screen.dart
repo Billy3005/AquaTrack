@@ -399,18 +399,32 @@ class _SmartScanScreenState extends ConsumerState<SmartScanScreen>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          if (canDrawPreview)
-            session.buildPreview()
-          else if (_cameraStatus == ScanCameraStatus.loading)
-            const Center(
-              child: CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation<Color>(AppColors.cyan),
-              ),
-            )
-          else
-            const ColoredBox(color: AppColors.background),
-          if (_cameraStatus == ScanCameraStatus.ready && !hasFailureCard)
-            ScanOverlay(detectedConfidence: _result?.confidence),
+          // With an answer the picture moves up as one piece, so the glass stays
+          // framed above the panel.
+          AnimatedSlide(
+            offset: Offset(0, detected ? -0.23 : 0),
+            duration: AppMotion.reduceMotion(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 260),
+            curve: AppMotion.standardCurve,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (canDrawPreview)
+                  session.buildPreview()
+                else if (_cameraStatus == ScanCameraStatus.loading)
+                  const Center(
+                    child: CircularProgressIndicator(
+                      valueColor: AlwaysStoppedAnimation<Color>(AppColors.cyan),
+                    ),
+                  )
+                else
+                  const ColoredBox(color: AppColors.background),
+                if (_cameraStatus == ScanCameraStatus.ready && !hasFailureCard)
+                  ScanOverlay(detectedConfidence: _result?.confidence),
+              ],
+            ),
+          ),
           if (_cameraStatus == ScanCameraStatus.ready &&
               !detected &&
               !hasFailureCard)

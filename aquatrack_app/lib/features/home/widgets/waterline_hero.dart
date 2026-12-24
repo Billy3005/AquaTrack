@@ -579,6 +579,8 @@ class _WaterlineHeroState extends State<WaterlineHero>
                               alignment: Alignment.centerLeft,
                               child: Text(
                                 '/ ${HomeFormatters.formatMl(widget.goalMl)} ml',
+                                // Already said with the amount above.
+                                semanticsLabel: '',
                                 maxLines: 1,
                                 style: AppTextStyles.titleLarge.copyWith(
                                   fontFamily: AppTextStyles.fontDisplay,

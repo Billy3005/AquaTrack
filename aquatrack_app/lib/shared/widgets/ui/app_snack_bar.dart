@@ -93,6 +93,9 @@ class AppSnackBar {
       ..showSnackBar(
         SnackBar(
           duration: duration,
+          // With a button, Flutter would otherwise keep it up until it is swiped
+          // away, on top of whatever screen comes next.
+          persist: false,
           behavior: SnackBarBehavior.floating,
           backgroundColor: backgroundColor,
           elevation: 0,

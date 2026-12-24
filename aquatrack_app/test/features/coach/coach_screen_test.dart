@@ -603,6 +603,8 @@ void main() {
       expect(intakeRepo.logged.first.volumeMl, 250);
       expect(intakeRepo.logged.first.source, 'coach');
       expect(find.textContaining('Đã ghi 250 ml'), findsOneWidget);
+      // Used once, it is gone; the same drink cannot be logged twice.
+      expect(find.text('Ghi 250 ml ngay'), findsNothing);
 
       // Tap open_body -> routes to /body.
       await tester.tap(find.text('Xem cơ thể'));

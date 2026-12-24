@@ -146,6 +146,12 @@ class _HomeScreenRedesignState extends ConsumerState<HomeScreenRedesign>
     if (!mounted) return;
     if (allowed) {
       ref.invalidate(homeWeatherProvider);
+      final weather = await ref.read(homeWeatherProvider.future);
+      if (!mounted || weather.locationName != kDefaultLocation.city) return;
+      AppSnackBar.showInfo(
+        context,
+        'Chưa xác định được vị trí của bạn nên vẫn xem thời tiết ${kDefaultLocation.city}. Thử lại sau nhé.',
+      );
       return;
     }
     AppSnackBar.showInfo(

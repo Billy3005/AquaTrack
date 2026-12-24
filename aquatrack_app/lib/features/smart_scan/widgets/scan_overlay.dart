@@ -66,10 +66,9 @@ class _ScanOverlayState extends State<ScanOverlay>
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final detected = widget.detectedConfidence != null;
-    final ovalWidth = math.min(
-        size.width * (detected ? 0.50 : 0.66), detected ? 190.0 : 250.0);
+    final ovalWidth = math.min(size.width * 0.66, 250.0);
     final ovalHeight = ovalWidth * 1.25;
-    final centerY = detected ? size.height * 0.27 : size.height * 0.5;
+    final centerY = size.height * 0.5;
     final controller = _controller;
 
     return IgnorePointer(
@@ -95,23 +94,6 @@ class _ScanOverlayState extends State<ScanOverlay>
                       sweep: null,
                       detected: detected,
                     ),
-                    child: detected
-                        ? Center(
-                            child: Container(
-                              width: 56,
-                              height: 56,
-                              decoration: const BoxDecoration(
-                                color: AppColors.cyan,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.check_rounded,
-                                color: AppColors.onCyan,
-                                size: 32,
-                              ),
-                            ),
-                          )
-                        : null,
                   )
                 : AnimatedBuilder(
                     animation: controller,
@@ -125,6 +107,25 @@ class _ScanOverlayState extends State<ScanOverlay>
                     },
                   ),
           ),
+          // On the rim, so the glass itself stays in view.
+          if (detected)
+            Positioned(
+              left: size.width / 2 + ovalWidth / 2 * math.sqrt1_2 - 20,
+              top: centerY - ovalHeight / 2 * math.sqrt1_2 - 20,
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: const BoxDecoration(
+                  color: AppColors.cyan,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.check_rounded,
+                  color: AppColors.onCyan,
+                  size: 24,
+                ),
+              ),
+            ),
           if (!detected)
             Center(
               child: Padding(

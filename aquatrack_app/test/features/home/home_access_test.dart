@@ -86,6 +86,34 @@ void main() {
     expect(location.dialogs, 1);
     expect(find.textContaining('Bật quyền vị trí'), findsOneWidget);
     expect(find.text('Mở cài đặt'), findsOneWidget);
+
+    // It must not stay on top of the next screen.
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+    expect(find.text('Mở cài đặt'), findsNothing);
+  });
+
+  testWidgets('allowed but not found, it says so instead of doing nothing', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      buildHomeHarness(
+        summaryLoader: () async => buildSummary(),
+        disableAnimations: true,
+        extraOverrides: [
+          locationServiceProvider
+              .overrideWithValue(_FakeLocation(answer: true)),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TP.HCM 28°C'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chưa xác định được vị trí'), findsOneWidget);
   });
 
   testWidgets('the user\'s own place shows just the temperature', (
