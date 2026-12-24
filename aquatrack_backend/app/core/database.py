@@ -45,7 +45,7 @@ def init_db() -> None:
     from app.models import CoinGift  # noqa: F401
     from app.models import Conversation  # noqa: F401
     from app.models import ConversationSession  # noqa: F401
-    from app.models import (
+    from app.models import (  # noqa: F401
         Achievement,
         DailySummary,
         Friend,
@@ -62,6 +62,7 @@ def init_db() -> None:
 
     Base.metadata.create_all(bind=engine)
     _ensure_user_columns()
+    _ensure_intake_log_columns()
 
 
 # Spendable coins granted to every user exactly once (see _ensure_user_columns).
@@ -114,6 +115,13 @@ def _ensure_user_columns() -> None:
                     "WHERE avatar_id IS NULL OR avatar_id LIKE 'avatar%'"
                 )
             )
+        if "owned_frames" not in existing:
+            # Avatar Frames rollout (ADR 0014).
+            conn.execute(
+                text("ALTER TABLE users ADD COLUMN owned_frames JSON DEFAULT '[]'")
+            )
+        if "frame_id" not in existing:
+            conn.execute(text("ALTER TABLE users ADD COLUMN frame_id VARCHAR"))
         if "streak_freeze_owned" not in existing:
             # Streak Freeze rollout (ADR 0004): binary inventory + the missed days
             # a Freeze has bridged so the derived streak stays continuous.
@@ -211,6 +219,30 @@ def _ensure_user_columns() -> None:
             )
 
     _ensure_indexes(inspector)
+
+
+def _ensure_intake_log_columns(target_engine=None) -> None:
+    """Lightweight migration for intake_logs (safe on Postgres, SQLite, and re-runs).
+
+    Adds the per-user idempotency key for offline retries (ADR-0013). The index
+    lives here and not in _ensure_indexes, which runs before the column exists.
+    """
+    eng = target_engine or engine
+    inspector = inspect(eng)
+    if "intake_logs" not in inspector.get_table_names():
+        return
+    existing = {col["name"] for col in inspector.get_columns("intake_logs")}
+    with eng.begin() as conn:
+        if "client_log_id" not in existing:
+            conn.execute(
+                text("ALTER TABLE intake_logs ADD COLUMN client_log_id VARCHAR(64)")
+            )
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_intake_logs_user_client_log_id "
+                "ON intake_logs (user_id, client_log_id)"
+            )
+        )
 
 
 def _ensure_indexes(inspector) -> None:

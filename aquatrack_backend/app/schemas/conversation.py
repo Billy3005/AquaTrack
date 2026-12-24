@@ -1,7 +1,8 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
+from typing_extensions import Annotated
 
 
 # Base schemas
@@ -75,7 +76,9 @@ class ConversationSessionResponse(ConversationSessionBase):
 
 # Chat API schemas (for frontend integration)
 class ChatMessageRequest(BaseModel):
-    content: str
+    content: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+    ]
     session_id: Optional[str] = None  # If not provided, creates new session
     context: Optional[Dict[str, Any]] = None
 
@@ -98,16 +101,3 @@ class ConversationHistoryResponse(BaseModel):
 class ConversationSessionListResponse(BaseModel):
     sessions: List[ConversationSessionResponse]
     total_count: int
-
-
-# Quick reply action request
-class QuickReplyActionRequest(BaseModel):
-    quick_reply_id: str
-    session_id: str
-    context: Optional[Dict[str, Any]] = None
-
-
-# Context update request
-class ContextUpdateRequest(BaseModel):
-    session_id: str
-    context: Dict[str, Any]

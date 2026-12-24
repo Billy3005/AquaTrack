@@ -21,7 +21,7 @@ from io import BytesIO
 from typing import Optional, Tuple
 
 import anthropic
-from PIL import Image
+from PIL import Image, ImageOps
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -34,6 +34,15 @@ logger = logging.getLogger(__name__)
 LIQUID_TYPES = ["water", "tea", "coffee", "juice", "smoothie"]
 MIN_CAPACITY_ML = 50
 MAX_CAPACITY_ML = 5000
+
+# Two attempts must end before the app's own 90-second limit, so a slow scan
+# still gets the "could not read it" answer instead of a network error.
+REQUEST_TIMEOUT_SECONDS = 30.0
+MAX_RETRIES = 1
+
+# Some models think before answering, and that counts toward this limit. Only
+# tokens actually written are billed.
+MAX_OUTPUT_TOKENS = 2000
 
 # Structured output schema — guarantees parseable JSON, no manual extraction
 VISION_OUTPUT_SCHEMA = {
@@ -103,7 +112,9 @@ class VisionService:
             self.anthropic_client = client
         elif settings.ANTHROPIC_API_KEY:
             self.anthropic_client = anthropic.Anthropic(
-                api_key=settings.ANTHROPIC_API_KEY
+                api_key=settings.ANTHROPIC_API_KEY,
+                timeout=REQUEST_TIMEOUT_SECONDS,
+                max_retries=MAX_RETRIES,
             )
         else:
             self.anthropic_client = None
@@ -169,9 +180,9 @@ class VisionService:
         )
 
     def _preprocess_image(self, image_data: bytes) -> bytes:
-        """Validate, resize to max dimension, and re-encode as JPEG"""
+        """Validate, turn upright, resize to max dimension, re-encode as JPEG"""
         try:
-            image = Image.open(BytesIO(image_data))
+            image = self._turn_upright(Image.open(BytesIO(image_data)))
             if image.mode != "RGB":
                 image = image.convert("RGB")
 
@@ -187,6 +198,20 @@ class VisionService:
         except Exception as e:
             raise ValueError(f"Invalid image format: {str(e)}")
 
+    @staticmethod
+    def _turn_upright(image: Image.Image) -> Image.Image:
+        """Apply the rotation tag phones store next to a sideways photo.
+
+        Re-encoding drops the tag, so without this the model would see the glass
+        lying on its side and misread the water line.
+        """
+        try:
+            return ImageOps.exif_transpose(image)
+        except Exception:
+            # Unreadable tags are no reason to refuse a readable photo.
+            logger.warning("Photo has unreadable rotation data, using it as is")
+            return image
+
     def _run_inference(self, jpeg_data: bytes) -> Tuple[str, int, float, str, float]:
         """Call Claude Vision with structured outputs and clamp the result"""
         if self.anthropic_client is None:
@@ -194,7 +219,7 @@ class VisionService:
 
         response = self.anthropic_client.messages.create(
             model=settings.VISION_MODEL,
-            max_tokens=512,
+            max_tokens=MAX_OUTPUT_TOKENS,
             output_config={
                 "format": {"type": "json_schema", "schema": VISION_OUTPUT_SCHEMA}
             },

@@ -3,179 +3,143 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../shared/utils/friendly_error.dart';
+import '../../../shared/widgets/ui/ui.dart';
+import '../../home/providers/home_provider.dart';
+import '../../home/widgets/home_formatters.dart';
 import '../providers/log_drink_provider.dart';
-import '../widgets/drink_type_chips.dart';
 import '../widgets/amount_stepper.dart';
-import '../widgets/log_preview_card.dart';
+import '../widgets/drink_type_chips.dart';
 
-/// Screen 06 — Log Drink
-/// Drink type chips + amount stepper + preview card + CTA
+/// Log drink screen ("Mực nước"): amount first, drink type second, one save button.
 class LogDrinkScreen extends ConsumerWidget {
   const LogDrinkScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final logState = ref.watch(logDrinkNotifierProvider);
+    final formattedAmount = HomeFormatters.formatMl(logState.amountMl);
+    final formattedEffective =
+        HomeFormatters.formatMl(logState.effectiveAmountMl);
 
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(gradient: AppColors.backgroundGradient),
-        child: SafeArea(
-          child: Column(
-            children: [
-              // Custom app bar
-              _buildAppBar(context),
-
-              // Content
-              Expanded(child: _buildContent(context, logState, ref)),
-            ],
-          ),
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.lg,
+                AppSpacing.xs,
+              ),
+              child: AppScreenHeader(
+                title: 'Ghi đồ uống',
+                onBack: () => context.pop(),
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.md,
+                  AppSpacing.lg,
+                  AppSpacing.xl,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const AppSectionHeader(title: 'Lượng nước'),
+                    const SizedBox(height: AppSpacing.sm),
+                    AmountStepper(
+                      currentAmount: logState.amountMl,
+                      onAmountChanged: (amount) {
+                        ref
+                            .read(logDrinkNotifierProvider.notifier)
+                            .setAmount(amount);
+                      },
+                    ),
+                    const SizedBox(height: AppSpacing.xl),
+                    const AppSectionHeader(title: 'Loại đồ uống'),
+                    const SizedBox(height: AppSpacing.sm),
+                    DrinkTypeChips(
+                      selectedType: logState.selectedDrinkType,
+                      onTypeSelected: (type) {
+                        ref
+                            .read(logDrinkNotifierProvider.notifier)
+                            .selectDrinkType(type);
+                      },
+                    ),
+                    if (logState.hasDifferentEffectiveAmount) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      Text(
+                        'Tính là $formattedEffective ml nước',
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: AppColors.cyanLight,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.xl),
+                    AppButton.primary(
+                      label: 'Ghi $formattedAmount ml',
+                      expand: true,
+                      isLoading: logState.isLoading,
+                      onPressed: logState.isLoading
+                          ? null
+                          : () => _logDrink(context, ref, formattedAmount),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildAppBar(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      child: Row(
-        children: [
-          GestureDetector(
-            onTap: () => context.pop(),
-            child: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceColor.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(
-                Icons.arrow_back_ios,
-                color: AppColors.textSecondary,
-                size: 20,
-              ),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Text('Ghi nhận thức uống', style: AppTextStyles.headlineMedium),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildContent(
+  Future<void> _logDrink(
     BuildContext context,
-    LogDrinkState logState,
     WidgetRef ref,
-  ) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Drink Type Selection
-          Text('Loại thức uống', style: AppTextStyles.headlineMedium),
-          const SizedBox(height: 16),
-          DrinkTypeChips(
-            selectedType: logState.selectedDrinkType,
-            onTypeSelected: (type) {
-              ref.read(logDrinkNotifierProvider.notifier).selectDrinkType(type);
-            },
-          ),
-
-          const SizedBox(height: 32),
-
-          // Amount Selection
-          Text('Lượng nước', style: AppTextStyles.headlineMedium),
-          const SizedBox(height: 16),
-          AmountStepper(
-            currentAmount: logState.amountMl,
-            onAmountChanged: (amount) {
-              ref.read(logDrinkNotifierProvider.notifier).setAmount(amount);
-            },
-          ),
-
-          const SizedBox(height: 32),
-
-          // Preview Card
-          LogPreviewCard(
-            amountMl: logState.amountMl,
-            drinkType: logState.selectedDrinkType,
-            effectiveAmount: logState.effectiveAmountMl,
-            xpGained: logState.xpGained,
-          ),
-
-          const SizedBox(height: 40),
-
-          // CTA Button
-          SizedBox(
-            width: double.infinity,
-            height: 56,
-            child: ElevatedButton(
-              onPressed: logState.amountMl > 0 && !logState.isLoading
-                  ? () => _logDrink(context, ref)
-                  : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.cyanAccent,
-                foregroundColor: AppColors.textPrimary,
-                disabledBackgroundColor: AppColors.surfaceColor,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              child: logState.isLoading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        color: AppColors.textPrimary,
-                        strokeWidth: 2,
-                      ),
-                    )
-                  : Text(
-                      'Ghi nhận ${logState.amountMl}ml',
-                      style: AppTextStyles.buttonTextLarge.copyWith(
-                        color: logState.amountMl > 0
-                            ? AppColors.textPrimary
-                            : AppColors.textSecondary,
-                      ),
-                    ),
-            ),
-          ),
-
-          // Bottom padding
-          const SizedBox(height: 24),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _logDrink(BuildContext context, WidgetRef ref) async {
+    String formattedAmount,
+  ) async {
     try {
-      await ref.read(logDrinkNotifierProvider.notifier).submitLog();
+      final outcome =
+          await ref.read(logDrinkNotifierProvider.notifier).submitLog();
+      if (!context.mounted || outcome == null) return;
 
-      // Show success feedback
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('✅ Đã ghi nhận thành công!'),
-            backgroundColor: AppColors.success,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
+      if (outcome.status == DrinkLogResultStatus.refused) {
+        AppSnackBar.showError(
+          context,
+          outcome.errorMessage ?? 'Không thể lưu lần uống này.',
         );
-
-        // Close screen and return to home
-        context.pop();
+        return;
       }
+
+      if (outcome.status == DrinkLogResultStatus.confirmed) {
+        final msg = outcome.xpEarned > 0
+            ? 'Đã ghi $formattedAmount ml. +${outcome.xpEarned} XP'
+            : 'Đã ghi $formattedAmount ml.';
+        AppSnackBar.showSuccess(context, msg);
+      } else {
+        AppSnackBar.showInfo(
+          context,
+          'Đã lưu trên máy. Sẽ gửi khi có mạng.',
+        );
+      }
+
+      context.pop();
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('❌ Lỗi: $e'),
-            backgroundColor: AppColors.error,
+        AppSnackBar.showError(
+          context,
+          friendlyErrorMessage(
+            e,
+            fallback: 'Không thể lưu lần uống này. Thử lại nhé.',
           ),
         );
       }

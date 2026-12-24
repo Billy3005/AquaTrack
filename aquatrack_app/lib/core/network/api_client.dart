@@ -237,8 +237,8 @@ class ApiClientImpl implements ApiClient {
 
   Future<String?> _doRefresh() async {
     final refreshToken = await _tokenStorage.getRefreshToken();
-    if (refreshToken == null) {
-      // No way to recover — clear any stale token so requests stop retrying.
+    if (refreshToken == null || refreshToken.isEmpty) {
+      // No refresh token available to recover — clear any stale access token.
       await _tokenStorage.clearTokens();
       return null;
     }
@@ -250,20 +250,37 @@ class ApiClientImpl implements ApiClient {
         'refresh_token': refreshToken,
       });
 
-      if (response.statusCode == 200) {
-        final newToken = response.data['access_token'] as String?;
-        if (newToken != null) {
-          setAuthToken(newToken);
+      final status = response.statusCode ?? 0;
+      if (status == 200 && response.data is Map) {
+        final data = response.data as Map;
+        final newToken = data['access_token'] as String?;
+        final newRefreshToken = data['refresh_token'] as String?;
+        if (newToken != null && newToken.isNotEmpty) {
+          await _tokenStorage.saveAccessToken(newToken);
+          if (newRefreshToken != null && newRefreshToken.isNotEmpty) {
+            await _tokenStorage.saveRefreshToken(newRefreshToken);
+          }
           return newToken;
         }
+        return null;
       }
-    } catch (_) {
-      // fall through to clear below
-    }
 
-    // Refresh failed → clear tokens so the app stops retrying and routes to login.
-    await _tokenStorage.clearTokens();
-    return null;
+      // Only clear tokens when the server explicitly rejects the refresh token.
+      if (status == 401 || status == 403) {
+        await _tokenStorage.clearTokens();
+      }
+      return null;
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 401 || status == 403) {
+        await _tokenStorage.clearTokens();
+      }
+      // On network errors, timeouts, or 5xx, keep the stored session tokens so
+      // transient connectivity issues never cause a surprise logout.
+      return null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Handle successful responses
@@ -318,6 +335,9 @@ class ApiClientImpl implements ApiClient {
   ApiException _handleError(dynamic error) {
     if (error is DioException) {
       final statusCode = error.response?.statusCode ?? 0;
+      final retryAfterSeconds = statusCode == 429
+          ? _extractRetryAfterSeconds(error.response)
+          : null;
       String message;
 
       switch (error.type) {
@@ -346,10 +366,41 @@ class ApiClientImpl implements ApiClient {
           break;
       }
 
-      return ApiException(message, statusCode, error);
+      return ApiException(
+        message,
+        statusCode,
+        error,
+        retryAfterSeconds,
+      );
     }
 
     return ApiException('An unexpected error occurred', 0, error);
+  }
+
+  int? _extractRetryAfterSeconds(Response? response) {
+    if (response == null) return null;
+    final data = response.data;
+    if (data is Map) {
+      final direct = _parsePositiveInt(data['retry_after_seconds']);
+      if (direct != null) return direct;
+      final detail = data['detail'];
+      if (detail is Map) {
+        final nested = _parsePositiveInt(detail['retry_after_seconds']);
+        if (nested != null) return nested;
+      }
+    }
+    final header = response.headers.value('retry-after');
+    return _parsePositiveInt(header);
+  }
+
+  int? _parsePositiveInt(dynamic raw) {
+    if (raw is int) return raw;
+    if (raw is num) return raw.ceil();
+    if (raw is String) {
+      final parsed = int.tryParse(raw.trim());
+      if (parsed != null) return parsed;
+    }
+    return null;
   }
 
   /// Extract error message from API response
@@ -401,10 +452,36 @@ class ApiException implements Exception {
   final int statusCode;
   final dynamic originalError;
 
-  const ApiException(this.message, this.statusCode, [this.originalError]);
+  /// Populated on HTTP 429 from `retry_after_seconds` (or `Retry-After` header).
+  final int? retryAfterSeconds;
+
+  const ApiException(
+    this.message,
+    this.statusCode, [
+    this.originalError,
+    this.retryAfterSeconds,
+  ]);
+
+  bool get isRateLimited => statusCode == 429;
 
   @override
   String toString() => 'ApiException($statusCode): $message';
+}
+
+/// Plain Vietnamese message for HTTP 429 rate-limit responses.
+///
+/// Under an hour: tells the user how many seconds or minutes to wait.
+/// An hour or more (daily cap): tells them to continue tomorrow.
+String formatRateLimitMessage(int? retryAfterSeconds) {
+  if (retryAfterSeconds != null && retryAfterSeconds < 3600) {
+    if (retryAfterSeconds < 60) {
+      final secs = retryAfterSeconds <= 0 ? 1 : retryAfterSeconds;
+      return 'Bạn thao tác hơi nhanh. Thử lại sau $secs giây.';
+    }
+    final mins = (retryAfterSeconds / 60).ceil();
+    return 'Bạn thao tác hơi nhanh. Thử lại sau $mins phút.';
+  }
+  return 'Bạn đã dùng hết lượt hôm nay. Mai dùng tiếp nhé.';
 }
 
 /// Abstract interface for network client

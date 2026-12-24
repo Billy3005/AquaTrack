@@ -3,18 +3,21 @@ import json
 import logging
 import re
 import time
-from datetime import date, timedelta
+from collections import defaultdict
+from datetime import timedelta
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import get_current_user_id
+from app.core.time_utils import local_date_of, local_hour_of, user_today
 from app.crud.intake_log import intake_log_crud
 from app.crud.user import user_crud
-from app.models.intake_log import IntakeLog
+from app.services.streak_service import StreakService
+from app.services.water_goal import needs_medical_advice
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -41,7 +44,7 @@ def _generate_insights_via_claude(
     most_common_hour,
     daily_goal_ml: int,
 ) -> list | None:
-    """Ask the cheapest Claude model for 2-3 personalised insights.
+    """Ask Claude for 2-3 short observations about the user's own numbers.
 
     Returns None on any failure so the caller can fall back to rules.
     """
@@ -50,16 +53,18 @@ def _generate_insights_via_claude(
     try:
         import anthropic
 
-        client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+        client = anthropic.Anthropic(
+            api_key=settings.ANTHROPIC_API_KEY, timeout=20.0, max_retries=0
+        )
         water_share = liquid_types.get("water", 0) / max(num_logs, 1)
         prompt = (
-            "Dữ liệu hydration của người dùng:\n"
-            f"- Trung bình: {avg_daily:.0f}ml/ngày (mục tiêu {daily_goal_ml}ml)\n"
+            "Số liệu uống nước của người dùng:\n"
+            f"- Trung bình {avg_daily:.0f} ml mỗi ngày có ghi, mục tiêu {daily_goal_ml} ml\n"
             f"- Số lần uống trong {days} ngày: {num_logs}\n"
             f"- Tỉ lệ nước lọc: {water_share * 100:.0f}%\n"
-            f"- Giờ uống nhiều nhất: {most_common_hour}h\n"
-            f"- Phân bố loại nước: {liquid_types}\n\n"
-            "Tạo 2-3 insight cá nhân hoá, NGẮN GỌN, tiếng Việt tự nhiên. "
+            f"- Giờ uống nhiều nhất: {most_common_hour} giờ\n"
+            f"- Số lần theo loại đồ uống: {liquid_types}\n\n"
+            "Viết 2 đến 3 nhận xét ngắn bằng tiếng Việt tự nhiên. "
             'Trả về DUY NHẤT một mảng JSON, mỗi phần tử: {"type","title","message","priority"}. '
             "type ∈ warning|suggestion|achievement|motivational; "
             "priority ∈ high|medium|low. title ≤ 6 từ, message ≤ 1 câu. "
@@ -67,15 +72,15 @@ def _generate_insights_via_claude(
         )
         resp = client.messages.create(
             model=settings.INSIGHTS_MODEL,
-            max_tokens=400,
-            temperature=0.5,
+            max_tokens=2000,
             system=(
-                "Bạn là chuyên gia hydration của Wafubi. Phân tích số liệu và "
-                "đưa lời khuyên thực tế, động viên, bằng tiếng Việt. Chỉ trả JSON."
+                "Bạn viết nhận xét về thói quen uống nước trong ứng dụng Wafubi. "
+                "Chỉ dùng số được đưa cho. Không hứa hẹn về sức khỏe, không khuyên "
+                "uống vượt mục tiêu, không emoji, không dùng từ tiếng Anh. Chỉ trả JSON."
             ),
             messages=[{"role": "user", "content": prompt}],
         )
-        text = resp.content[0].text.strip()
+        text = "".join(b.text for b in resp.content if b.type == "text")
         # Tolerate code fences / stray prose around the JSON array
         match = re.search(r"\[.*\]", text, re.DOTALL)
         if not match:
@@ -102,45 +107,51 @@ def _generate_insights_via_claude(
 def _rule_based_insights(
     *,
     avg_daily: float,
+    daily_goal_ml: int,
     num_logs: int,
     most_common_hour,
     liquid_types: dict,
+    follows_doctor: bool = False,
 ) -> list:
-    """Deterministic fallback when Claude is unavailable."""
+    """Observations that need no AI, measured against the user's own goal.
+
+    People who should drink what their doctor says get no verdict on the amount.
+    """
     insights = []
-    if avg_daily < 1500:
-        insights.append(
-            {
-                "type": "warning",
-                "title": "Cần uống nhiều nước hơn",
-                "message": f"Trung bình {avg_daily:.0f}ml/ngày, thấp hơn khuyến nghị 2000ml.",
-                "priority": "high",
-            }
-        )
-    elif avg_daily > 3000:
-        insights.append(
-            {
-                "type": "achievement",
-                "title": "Hydration xuất sắc!",
-                "message": f"Trung bình {avg_daily:.0f}ml/ngày - rất tốt cho sức khỏe!",
-                "priority": "medium",
-            }
-        )
-    if most_common_hour and most_common_hour >= 22:
+    if not follows_doctor:
+        if avg_daily < daily_goal_ml * 0.8:
+            insights.append(
+                {
+                    "type": "warning",
+                    "title": "Còn dưới mục tiêu",
+                    "message": f"Trung bình {avg_daily:.0f} ml mỗi ngày, mục tiêu của bạn là {daily_goal_ml} ml.",
+                    "priority": "high",
+                }
+            )
+        else:
+            insights.append(
+                {
+                    "type": "achievement",
+                    "title": "Đang uống đều",
+                    "message": f"Trung bình {avg_daily:.0f} ml mỗi ngày, sát mục tiêu {daily_goal_ml} ml.",
+                    "priority": "medium",
+                }
+            )
+    if most_common_hour is not None and most_common_hour >= 22:
         insights.append(
             {
                 "type": "suggestion",
-                "title": "Uống nước sớm hơn",
-                "message": "Uống nước muộn có thể ảnh hưởng giấc ngủ. Thử hydrate sớm hơn trong ngày.",
+                "title": "Uống sớm hơn",
+                "message": "Bạn hay uống sau 22 giờ, dễ phải dậy giữa đêm. Thử chia đều từ sáng.",
                 "priority": "low",
             }
         )
-    if liquid_types.get("water", 0) / max(num_logs, 1) < 0.7:
+    if liquid_types.get("water", 0) / max(num_logs, 1) < 0.5:
         insights.append(
             {
                 "type": "suggestion",
-                "title": "Tăng lượng nước lọc",
-                "message": "Nước lọc là lựa chọn tốt nhất cho hydration hiệu quả.",
+                "title": "Thêm nước lọc",
+                "message": "Hơn nửa số lần uống là đồ uống khác. Đổi một ly sang nước lọc để bớt đường.",
                 "priority": "medium",
             }
         )
@@ -162,12 +173,16 @@ async def get_dashboard_stats(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
 
-    today = date.today()
-    week_ago = today - timedelta(days=7)
-    month_ago = today - timedelta(days=30)
+    tz_name = user.timezone
+    today = user_today(tz_name)
+    # Both ranges include today, so they hold exactly 7 and 30 days.
+    week_ago = today - timedelta(days=6)
+    month_ago = today - timedelta(days=29)
 
     # Today's stats
-    today_stats = intake_log_crud.get_daily_stats(db, current_user_id, today)
+    today_stats = intake_log_crud.get_daily_stats(
+        db, current_user_id, today, tz_name=tz_name
+    )
 
     # Calculate today's progress vs user's daily goal
     today_volume = today_stats["total_effective_ml"]
@@ -178,7 +193,7 @@ async def get_dashboard_stats(
 
     # This week's stats
     week_logs = intake_log_crud.get_by_user_date_range(
-        db, current_user_id, week_ago, today
+        db, current_user_id, week_ago, today, tz_name=tz_name
     )
 
     week_total = sum(log.effective_volume_ml for log in week_logs)
@@ -186,7 +201,7 @@ async def get_dashboard_stats(
 
     # This month's stats
     month_logs = intake_log_crud.get_by_user_date_range(
-        db, current_user_id, month_ago, today
+        db, current_user_id, month_ago, today, tz_name=tz_name
     )
 
     month_total = sum(log.effective_volume_ml for log in month_logs)
@@ -196,8 +211,7 @@ async def get_dashboard_stats(
     week_avg_daily = week_total / 7 if week_total > 0 else 0
     month_avg_daily = month_total / 30 if month_total > 0 else 0
 
-    # Real streak calculation based on goal achievement
-    current_streak = await _calculate_current_streak(db, current_user_id, daily_goal)
+    current_streak = StreakService.calculate_current_streak(db, current_user_id)
 
     return {
         "today": {
@@ -211,13 +225,17 @@ async def get_dashboard_stats(
             "total_effective_ml": week_total,
             "log_count": week_logs_count,
             "average_daily_ml": round(week_avg_daily, 1),
-            "days_with_intake": len(set(log.logged_at.date() for log in week_logs)),
+            "days_with_intake": len(
+                set(local_date_of(log.logged_at, tz_name) for log in week_logs)
+            ),
         },
         "month": {
             "total_effective_ml": month_total,
             "log_count": month_logs_count,
             "average_daily_ml": round(month_avg_daily, 1),
-            "days_with_intake": len(set(log.logged_at.date() for log in month_logs)),
+            "days_with_intake": len(
+                set(local_date_of(log.logged_at, tz_name) for log in month_logs)
+            ),
         },
         "streaks": {
             "current_streak": current_streak,  # Real streak based on goal achievement
@@ -235,69 +253,44 @@ async def get_daily_trends(
     """
     Get daily intake trends for chart visualization
     """
-    end_date = date.today()
+    user = user_crud.get(db, id=current_user_id)
+    tz_name = user.timezone if user else None
+    end_date = user_today(tz_name)
     start_date = end_date - timedelta(days=days - 1)
 
-    # DEBUG: Print date range
-    print(
-        f"🧪 [DEBUG] Trends query: {start_date} to {end_date} for user {current_user_id}"
+    logs = intake_log_crud.get_by_user_date_range(
+        db, current_user_id, start_date, end_date, tz_name=tz_name
     )
 
-    # Get daily aggregated data
-    daily_data = (
-        db.query(
-            func.date(IntakeLog.logged_at).label("date"),
-            func.count(IntakeLog.id).label("log_count"),
-            func.coalesce(func.sum(IntakeLog.volume_ml), 0).label("total_volume"),
-            func.coalesce(func.sum(IntakeLog.effective_volume_ml), 0).label(
-                "total_effective"
-            ),
-            func.coalesce(func.sum(IntakeLog.xp_earned + IntakeLog.bonus_xp), 0).label(
-                "total_xp"
-            ),
-            func.avg(IntakeLog.volume_ml).label("avg_volume"),
-        )
-        .filter(
-            and_(
-                IntakeLog.user_id == current_user_id,
-                func.date(IntakeLog.logged_at) >= start_date,
-                func.date(IntakeLog.logged_at) <= end_date,
-            )
-        )
-        .group_by(func.date(IntakeLog.logged_at))
-        .order_by(func.date(IntakeLog.logged_at))
-        .all()
+    buckets = defaultdict(
+        lambda: {
+            "log_count": 0,
+            "total_volume_ml": 0,
+            "total_effective_ml": 0,
+            "total_xp_earned": 0,
+        }
     )
-
-    # Fill missing dates with zeros
-    data_dict = {row.date: row for row in daily_data}
-
-    # DEBUG: Print actual data found
-    print(f"🧪 [DEBUG] Trends API - Found {len(daily_data)} data rows")
-    for row in daily_data:
-        print(
-            f"🧪 [DEBUG] Row: {row.date} ({type(row.date)}) - {row.total_volume}ml total"
-        )
-    print(f"🧪 [DEBUG] Date dict keys: {list(data_dict.keys())}")
+    for log in logs:
+        day = local_date_of(log.logged_at, tz_name)
+        b = buckets[day]
+        b["log_count"] += 1
+        b["total_volume_ml"] += log.volume_ml
+        b["total_effective_ml"] += log.effective_volume_ml
+        b["total_xp_earned"] += (log.xp_earned or 0) + (log.bonus_xp or 0)
 
     result = []
     current_date = start_date
     while current_date <= end_date:
-        # Ensure current_date is same type as data_dict keys
-        check_date = current_date
-        print(
-            f"🧪 [DEBUG] Checking date: {check_date} ({type(check_date)}) - in dict: {check_date in data_dict}"
-        )
-        if check_date in data_dict:
-            row = data_dict[check_date]
+        b = buckets.get(current_date)
+        if b:
             result.append(
                 {
                     "date": current_date,
-                    "log_count": row.log_count,
-                    "total_volume_ml": row.total_volume,
-                    "total_effective_ml": row.total_effective,
-                    "total_xp_earned": row.total_xp,
-                    "average_volume_ml": float(row.avg_volume or 0),
+                    "log_count": b["log_count"],
+                    "total_volume_ml": b["total_volume_ml"],
+                    "total_effective_ml": b["total_effective_ml"],
+                    "total_xp_earned": b["total_xp_earned"],
+                    "average_volume_ml": float(b["total_volume_ml"] / b["log_count"]),
                 }
             )
         else:
@@ -330,45 +323,35 @@ async def get_hourly_patterns(
     """
     Get hourly intake patterns for habit analysis
     """
-    end_date = date.today()
+    user = user_crud.get(db, id=current_user_id)
+    tz_name = user.timezone if user else None
+    end_date = user_today(tz_name)
     start_date = end_date - timedelta(days=days - 1)
 
-    # Get hourly data
-    hourly_data = (
-        db.query(
-            func.extract("hour", IntakeLog.logged_at).label("hour"),
-            func.count(IntakeLog.id).label("log_count"),
-            func.coalesce(func.sum(IntakeLog.effective_volume_ml), 0).label(
-                "total_effective"
-            ),
-            func.avg(IntakeLog.volume_ml).label("avg_volume"),
-        )
-        .filter(
-            and_(
-                IntakeLog.user_id == current_user_id,
-                func.date(IntakeLog.logged_at) >= start_date,
-                func.date(IntakeLog.logged_at) <= end_date,
-            )
-        )
-        .group_by(func.extract("hour", IntakeLog.logged_at))
-        .order_by(func.extract("hour", IntakeLog.logged_at))
-        .all()
+    logs = intake_log_crud.get_by_user_date_range(
+        db, current_user_id, start_date, end_date, tz_name=tz_name
     )
-
-    # Fill all 24 hours
-    data_dict = {int(row.hour): row for row in hourly_data}
+    hourly_buckets = defaultdict(
+        lambda: {"log_count": 0, "total_effective_ml": 0, "total_volume_ml": 0}
+    )
+    for log in logs:
+        hr = local_hour_of(log.logged_at, tz_name)
+        b = hourly_buckets[hr]
+        b["log_count"] += 1
+        b["total_effective_ml"] += log.effective_volume_ml
+        b["total_volume_ml"] += log.volume_ml
 
     result = []
     for hour in range(24):
-        if hour in data_dict:
-            row = data_dict[hour]
+        b = hourly_buckets.get(hour)
+        if b:
             result.append(
                 {
                     "hour": hour,
-                    "log_count": row.log_count,
-                    "total_effective_ml": row.total_effective,
-                    "average_volume_ml": float(row.avg_volume or 0),
-                    "frequency_percentage": 0,  # Will calculate after getting all data
+                    "log_count": b["log_count"],
+                    "total_effective_ml": b["total_effective_ml"],
+                    "average_volume_ml": float(b["total_volume_ml"] / b["log_count"]),
+                    "frequency_percentage": 0,
                 }
             )
         else:
@@ -411,12 +394,14 @@ async def get_liquid_types_breakdown(
     """
     Get liquid types breakdown with trends
     """
-    end_date = date.today()
+    user = user_crud.get(db, id=current_user_id)
+    tz_name = user.timezone if user else None
+    end_date = user_today(tz_name)
     start_date = end_date - timedelta(days=days - 1)
 
     # Get liquid type stats
     liquid_stats = intake_log_crud.get_liquid_type_stats(
-        db, current_user_id, start_date, end_date
+        db, current_user_id, start_date, end_date, tz_name=tz_name
     )
 
     # Calculate totals for percentages
@@ -460,9 +445,6 @@ async def get_goal_progress(
     """
     Get goal achievement progress and patterns
     """
-    end_date = date.today()
-    start_date = end_date - timedelta(days=days - 1)
-
     # Get user's daily goal from database
     user = user_crud.get(db, id=current_user_id)
     if not user:
@@ -470,13 +452,18 @@ async def get_goal_progress(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
     daily_goal_ml = user.daily_goal_ml
+    tz_name = user.timezone
+    end_date = user_today(tz_name)
+    start_date = end_date - timedelta(days=days - 1)
 
     # Get daily summaries or calculate them
     daily_data = []
     current_date = start_date
 
     while current_date <= end_date:
-        day_stats = intake_log_crud.get_daily_stats(db, current_user_id, current_date)
+        day_stats = intake_log_crud.get_daily_stats(
+            db, current_user_id, current_date, tz_name=tz_name
+        )
 
         effective_ml = day_stats["total_effective_ml"]
         progress_pct = (effective_ml / daily_goal_ml * 100) if daily_goal_ml > 0 else 0
@@ -542,10 +529,7 @@ async def get_streak_analytics(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
 
-    # Current streak based on goal achievement
-    current_streak = await _calculate_current_streak(
-        db, current_user_id, user.daily_goal_ml
-    )
+    current_streak = StreakService.calculate_current_streak(db, current_user_id)
 
     # Real longest streak from user model
     longest_streak = user.longest_streak
@@ -568,12 +552,14 @@ async def get_ai_insights(
     """
     Get AI-generated insights based on intake patterns
     """
-    end_date = date.today()
+    user = user_crud.get(db, id=current_user_id)
+    tz_name = user.timezone if user else None
+    end_date = user_today(tz_name)
     start_date = end_date - timedelta(days=days - 1)
 
     # Get basic stats for insights
     week_logs = intake_log_crud.get_by_user_date_range(
-        db, current_user_id, start_date, end_date
+        db, current_user_id, start_date, end_date, tz_name=tz_name
     )
 
     if not week_logs:
@@ -581,25 +567,26 @@ async def get_ai_insights(
             "insights": [
                 {
                     "type": "motivational",
-                    "title": "Bắt đầu hành trình hydration!",
-                    "message": "Hãy log ly nước đầu tiên để bắt đầu theo dõi sức khỏe hydration của bạn.",
+                    "title": "Chưa có số liệu",
+                    "message": "Ghi ly nước đầu tiên để xem nhận xét ở đây.",
                     "priority": "high",
                 }
             ]
         }
 
     # Calculate patterns
-    total_volume = sum(log.effective_volume_ml for log in week_logs)
-    avg_daily = total_volume / days
+    per_day = defaultdict(int)
+    for log in week_logs:
+        per_day[local_date_of(log.logged_at, tz_name)] += log.effective_volume_ml
+    # Today is not over yet, so it only counts when there is nothing else.
+    finished = [ml for day, ml in per_day.items() if day != end_date]
+    volumes = finished or list(per_day.values())
+    avg_daily = sum(volumes) / len(volumes)
 
-    hours_with_intake = set(log.logged_at.hour for log in week_logs)
+    log_hours = [local_hour_of(log.logged_at, tz_name) for log in week_logs]
+    hours_with_intake = set(log_hours)
     most_common_hour = (
-        max(
-            hours_with_intake,
-            key=lambda h: sum(1 for log in week_logs if log.logged_at.hour == h),
-        )
-        if hours_with_intake
-        else None
+        max(hours_with_intake, key=log_hours.count) if hours_with_intake else None
     )
 
     liquid_types = {}
@@ -610,30 +597,36 @@ async def get_ai_insights(
     # only regenerated when the data signature changes or the TTL lapses — so
     # repeatedly opening Stats does NOT keep spending tokens.
     top_liquid = max(liquid_types, key=liquid_types.get) if liquid_types else "water"
-    sig = _insight_signature(len(week_logs), avg_daily, top_liquid)
+    daily_goal_ml = (user.daily_goal_ml if user else None) or 2000
+    follows_doctor = needs_medical_advice(user.health_conditions if user else None)
+    sig = (
+        _insight_signature(len(week_logs), avg_daily, top_liquid)
+        + f":{daily_goal_ml}:{follows_doctor}"
+    )
     cache_key = f"{current_user_id}:{days}"
     cached = _INSIGHT_CACHE.get(cache_key)
     now = time.monotonic()
     if cached and cached["sig"] == sig and (now - cached["ts"]) < _INSIGHT_TTL_SECONDS:
         return {"insights": cached["insights"], "source": cached["source"]}
 
-    user = user_crud.get(db, id=current_user_id)
-    daily_goal_ml = user.daily_goal_ml if user else 2000
-
-    insights = await asyncio.to_thread(
-        _generate_insights_via_claude,
-        avg_daily=avg_daily,
-        days=days,
-        num_logs=len(week_logs),
-        liquid_types=liquid_types,
-        most_common_hour=most_common_hour,
-        daily_goal_ml=daily_goal_ml,
-    )
+    insights = None
+    if not follows_doctor:
+        insights = await asyncio.to_thread(
+            _generate_insights_via_claude,
+            avg_daily=avg_daily,
+            days=days,
+            num_logs=len(week_logs),
+            liquid_types=liquid_types,
+            most_common_hour=most_common_hour,
+            daily_goal_ml=daily_goal_ml,
+        )
     # "source" lets clients/tests tell AI output from the rule fallback.
     source = "ai" if insights else "rules"
     if not insights:
         insights = _rule_based_insights(
             avg_daily=avg_daily,
+            daily_goal_ml=daily_goal_ml,
+            follows_doctor=follows_doctor,
             num_logs=len(week_logs),
             most_common_hour=most_common_hour,
             liquid_types=liquid_types,
@@ -646,33 +639,3 @@ async def get_ai_insights(
         "source": source,
     }
     return {"insights": insights, "source": source}
-
-
-# Helper functions
-async def _calculate_current_streak(
-    db: Session, user_id: str, daily_goal_ml: int
-) -> int:
-    """Calculate current consecutive days streak based on goal achievement"""
-    today = date.today()
-    streak = 0
-    current_date = today
-
-    # Check each day working backwards from today
-    while True:
-        # Get daily stats for this date
-        day_stats = intake_log_crud.get_daily_stats(db, user_id, current_date)
-        daily_volume = day_stats["total_effective_ml"]
-
-        # Check if user achieved their daily goal
-        if daily_volume >= daily_goal_ml:
-            streak += 1
-            current_date -= timedelta(days=1)
-        else:
-            # Streak broken - stop counting
-            break
-
-        # Prevent infinite loop (max 1 year streak)
-        if streak > 365:
-            break
-
-    return streak

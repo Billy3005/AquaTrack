@@ -69,9 +69,8 @@ def test_unknown_liquid_type_rejected_on_create_and_update(intake_client):
     assert bad_update.status_code == 422
 
 
-def test_update_permits_omitted_or_null_liquid_type(intake_client):
+def test_update_permits_omitted_liquid_type_and_rejects_explicit_null(intake_client):
     assert IntakeLogUpdate(volume_ml=300).liquid_type is None
-    assert IntakeLogUpdate(liquid_type=None).liquid_type is None
 
     created = intake_client.post(
         "/api/v1/intake/",
@@ -89,6 +88,18 @@ def test_update_permits_omitted_or_null_liquid_type(intake_client):
     assert body["liquid_type"] == "juice"
     assert body["hydration_factor"] == 0.9
     assert body["effective_volume_ml"] == 270
+
+    null_liquid = intake_client.put(
+        f"/api/v1/intake/{log_id}",
+        json={"liquid_type": None},
+    )
+    assert null_liquid.status_code == 422
+
+    null_volume = intake_client.put(
+        f"/api/v1/intake/{log_id}",
+        json={"volume_ml": None},
+    )
+    assert null_volume.status_code == 422
 
 
 def test_hydration_factors_match_evidence_based_table():

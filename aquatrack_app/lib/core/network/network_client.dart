@@ -14,6 +14,7 @@ class NetworkClient {
   final Duration connectTimeout;
   final Duration receiveTimeout;
   final bool enableLogging;
+  final HttpClientAdapter? _httpClientAdapter;
 
   /// Dio is built lazily on first access so the client works regardless of
   /// whether [initialize] was called explicitly (DI order-independent).
@@ -21,7 +22,8 @@ class NetworkClient {
   Future<String?> Function()? _tokenRefreshCallback;
   Future<String?> Function()? _authTokenProvider;
 
-  /// Endpoints that must never carry an Authorization header.
+  /// Endpoints that must never carry an Authorization header or trigger
+  /// automatic 401 token refresh.
   static const _publicEndpoints = [
     '/ping',
     '/auth/login',
@@ -37,7 +39,8 @@ class NetworkClient {
     required this.connectTimeout,
     required this.receiveTimeout,
     this.enableLogging = false,
-  });
+    HttpClientAdapter? httpClientAdapter,
+  }) : _httpClientAdapter = httpClientAdapter;
 
   /// Build và configure the Dio instance.
   Dio _buildDio() {
@@ -53,6 +56,10 @@ class NetworkClient {
         },
       ),
     );
+    final adapter = _httpClientAdapter;
+    if (adapter != null) {
+      dio.httpClientAdapter = adapter;
+    }
     _setupInterceptors(dio);
     AppLogger.debug(_tag, 'NetworkClient Dio built with baseUrl: $baseUrl');
     return dio;
@@ -109,13 +116,37 @@ class NetworkClient {
           handler.next(response);
         },
         onError: (error, handler) async {
-          // Handle token expiration với refresh logic
+          // Handle token expiration với refresh logic.
+          // Never refresh on public endpoints (e.g. /auth/refresh itself, which
+          // would deadlock on the single-flight lock) or on an already-retried
+          // request.
+          final alreadyRetried =
+              error.requestOptions.extra['_retriedAfterRefresh'] == true;
           if (error.response?.statusCode == 401 &&
-              _tokenRefreshCallback != null) {
+              _tokenRefreshCallback != null &&
+              !_isPublicEndpoint(error.requestOptions.path) &&
+              !alreadyRetried) {
             AppLogger.warning(_tag, 'Token expired, attempting refresh');
 
             try {
-              final newToken = await _tokenRefreshCallback!();
+              String? newToken;
+
+              // If another concurrent request already rotated the access token
+              // while this request was in flight with an older token, reuse the
+              // fresher token instead of triggering a second /auth/refresh.
+              if (_authTokenProvider != null) {
+                final storedToken = await _authTokenProvider!();
+                final sentHeader =
+                    error.requestOptions.headers['Authorization'] as String?;
+                if (storedToken != null &&
+                    storedToken.isNotEmpty &&
+                    sentHeader != null &&
+                    sentHeader != 'Bearer $storedToken') {
+                  newToken = storedToken;
+                }
+              }
+
+              newToken ??= await _tokenRefreshCallback!();
               if (newToken != null) {
                 // Retry original request với new token
                 final clonedRequest = await _retryRequest(
@@ -295,8 +326,10 @@ class NetworkClient {
     RequestOptions requestOptions,
     String newToken,
   ) async {
-    // Update auth header trong cloned request
-    requestOptions.headers['Authorization'] = 'Bearer $newToken';
+    final headers = Map<String, dynamic>.from(requestOptions.headers);
+    headers['Authorization'] = 'Bearer $newToken';
+    final extra = Map<String, dynamic>.from(requestOptions.extra);
+    extra['_retriedAfterRefresh'] = true;
 
     return _dio.request(
       requestOptions.path,
@@ -304,7 +337,8 @@ class NetworkClient {
       queryParameters: requestOptions.queryParameters,
       options: Options(
         method: requestOptions.method,
-        headers: requestOptions.headers,
+        headers: headers,
+        extra: extra,
       ),
     );
   }

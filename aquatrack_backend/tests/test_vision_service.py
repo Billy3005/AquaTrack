@@ -10,6 +10,7 @@ Behaviors under test:
 """
 
 import asyncio
+import base64
 import io
 import json
 import os
@@ -257,3 +258,65 @@ def test_failed_image_write_does_not_fail_scan(db, user, monkeypatch):
     record = scan_history_crud.get(db, id=result.scan_id)
     assert record is not None
     assert record.image_path is None
+
+
+def make_sideways_photo(with_broken_exif=False):
+    """A portrait photo the way a phone stores it: lying on its side, plus a tag.
+
+    Upright, the top half is red and the bottom half is blue.
+    """
+    upright = Image.new("RGB", (600, 800), (200, 0, 0))
+    upright.paste((0, 0, 200), (0, 400, 600, 800))
+    stored = upright.transpose(Image.Transpose.ROTATE_90)
+    buf = io.BytesIO()
+    if with_broken_exif:
+        stored.save(buf, format="JPEG", exif=b"Exif\x00\x00not a real tag block")
+    else:
+        exif = Image.Exif()
+        exif[0x0112] = 6  # "turn 90 degrees clockwise to view"
+        exif[0x010F] = "PhoneMaker"
+        stored.save(buf, format="JPEG", exif=exif)
+    return buf.getvalue()
+
+
+def sent_image(client):
+    data = client.messages.calls[0]["messages"][0]["content"][0]["source"]["data"]
+    return Image.open(io.BytesIO(base64.b64decode(data)))
+
+
+def test_phone_photo_is_sent_upright(db, user):
+    client = FakeClient(payload=GOOD_PAYLOAD)
+    estimate(VisionService(client=client), db, user, make_sideways_photo(), save=False)
+
+    image = sent_image(client)
+    assert image.size == (600, 800)
+    top, bottom = image.getpixel((300, 100)), image.getpixel((300, 700))
+    assert top[0] > 150 and top[2] < 60
+    assert bottom[2] > 150 and bottom[0] < 60
+    # Phone details (maker, place) do not leave the server with the photo.
+    assert not dict(image.getexif())
+
+
+def test_photo_with_broken_tags_is_still_scanned(db, user):
+    client = FakeClient(payload=GOOD_PAYLOAD)
+    photo = make_sideways_photo(with_broken_exif=True)
+    result = estimate(VisionService(client=client), db, user, photo, save=False)
+
+    assert result.confidence == 0.92
+
+
+def test_a_stuck_scan_ends_before_the_app_gives_up(monkeypatch):
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "test-key")
+    client = VisionService().anthropic_client
+
+    app_receive_timeout = 90
+    attempts = client.max_retries + 1
+    assert client.timeout * attempts < app_receive_timeout - 15
+
+
+def test_there_is_room_for_a_model_that_thinks_first(db, user):
+    client = FakeClient(payload=GOOD_PAYLOAD)
+    estimate(VisionService(client=client), db, user, save=False)
+
+    # Thinking counts toward this limit, so a tight one cuts the answer off.
+    assert client.messages.calls[0]["max_tokens"] >= 2000

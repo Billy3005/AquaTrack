@@ -130,23 +130,20 @@ class CRUDConversation(CRUDBase[Conversation, MessageCreate, MessageUpdate]):
         session_id: str,
         skip: int = 0,
         limit: int = 50,
-        order_desc: bool = False,
     ) -> List[Conversation]:
-        """Get messages for a specific conversation session"""
+        """What the user and the coach said in a session, newest first.
+
+        Ordered by id: both sides of an exchange share one `created_at`.
+        """
         query = db.query(self.model).filter(
             and_(
                 self.model.user_id == user_id,
                 self.model.session_id == session_id,
+                self.model.message_type.in_(("user", "ai")),
                 self.model.is_deleted == False,
             )
         )
-
-        if order_desc:
-            query = query.order_by(desc(self.model.created_at))
-        else:
-            query = query.order_by(self.model.created_at)
-
-        return query.offset(skip).limit(limit).all()
+        return query.order_by(desc(self.model.id)).offset(skip).limit(limit).all()
 
     def get_recent_messages_by_user(
         self, db: Session, *, user_id: str, limit: int = 20
@@ -191,19 +188,9 @@ class CRUDConversation(CRUDBase[Conversation, MessageCreate, MessageUpdate]):
     def get_conversation_context(
         self, db: Session, *, user_id: str, session_id: str, limit: int = 10
     ) -> List[Conversation]:
-        """Get recent conversation context for AI generation"""
-        return (
-            db.query(self.model)
-            .filter(
-                and_(
-                    self.model.user_id == user_id,
-                    self.model.session_id == session_id,
-                    self.model.is_deleted == False,
-                )
-            )
-            .order_by(desc(self.model.created_at))
-            .limit(limit)
-            .all()
+        """The last messages of a session, newest first"""
+        return self.get_messages_by_session(
+            db, user_id=user_id, session_id=session_id, limit=limit
         )
 
     def _update_session_stats(self, db: Session, session_id: str):
@@ -274,6 +261,10 @@ class CRUDConversationSession(
 
             if session:
                 return session
+
+            # Session ids are chosen by the app and unique across users.
+            if db.query(self.model).filter(self.model.session_id == session_id).count():
+                session_id = None
 
         # Create new session
         new_session_id = session_id or str(uuid.uuid4())

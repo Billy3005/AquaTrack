@@ -15,6 +15,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.leveling import calculate_level_from_xp
+from app.crud.user import lock_user
 from app.models import (
     AchievementClaim,
     ConversationSession,
@@ -637,6 +638,7 @@ def claim_achievement(db: Session, user: User, achievement_id: str) -> dict:
     if adef.progress_fn(stats) < adef.target:
         raise AchievementNotDone(achievement_id)
 
+    user = lock_user(db, user.id)
     existing = (
         db.query(AchievementClaim)
         .filter(

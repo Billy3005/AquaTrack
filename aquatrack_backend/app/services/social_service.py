@@ -268,9 +268,6 @@ class SocialService:
             "timestamp": datetime.utcnow().isoformat(),
         }
 
-        # Log notification for debugging/analytics
-        print(f"🔔 Notification queued for {friend_user.username}: {reminder_message}")
-
         # Enforce a daily cap so reminders cannot be used to spam a friend or
         # farm the "Hội Bạn Cùng Uống" quest.
         from app.services import friends_view_service as fvs

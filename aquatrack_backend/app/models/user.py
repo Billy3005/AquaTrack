@@ -52,6 +52,9 @@ class User(Base):
     )  # Equipped avatar (Avatar Catalog id)
     # Avatars bought with Coins. Level/streak unlocks are derived, not stored here.
     owned_avatars = Column(JSON, default=list)
+    # Avatar Frames (ADR 0014): bought with Coins; frame_id is the one worn.
+    owned_frames = Column(JSON, default=list)
+    frame_id = Column(String, nullable=True)
 
     # Preferences
     daily_goal_ml = Column(Integer, default=2000)

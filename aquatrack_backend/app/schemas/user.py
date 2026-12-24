@@ -105,6 +105,8 @@ class UserResponse(BaseModel):
     full_name: Optional[str]
     avatar_id: str
     owned_avatars: list = []
+    owned_frames: list = []
+    frame_id: Optional[str] = None
     is_active: bool
     is_verified: bool
 

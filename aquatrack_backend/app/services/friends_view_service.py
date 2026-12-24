@@ -12,12 +12,18 @@ Day boundaries use the **UTC** calendar date; see the ADR for that trade-off.
 Friends list and leaderboard each issue a single batched query (no N+1).
 """
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
 from sqlalchemy import and_, func
 from sqlalchemy.orm import aliased, joinedload
 
+from app.core.time_utils import (
+    now_utc,
+    to_utc,
+    user_today,
+    utc_bounds_for_local_date,
+)
 from app.models import DailySummary, IntakeLog, User
 from app.models.friend import Friend
 from app.models.friend_request import FriendRequest, FriendRequestStatus
@@ -43,84 +49,41 @@ INTERACTION_MIN_FRIENDS = 3
 
 
 def _now_utc(now: Optional[datetime]) -> datetime:
-    if now is None:
-        return datetime.now(timezone.utc)
-    if now.tzinfo is None:
-        return now.replace(tzinfo=timezone.utc)
-    return now
+    return to_utc(now) if now is not None else now_utc()
 
 
 def _to_naive_utc(dt: Optional[datetime]) -> Optional[datetime]:
     if dt is None:
         return None
-    if dt.tzinfo is None:
-        return dt
-    return dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return to_utc(dt).replace(tzinfo=None)
 
 
 def _iso_utc(dt: Optional[datetime]) -> Optional[str]:
-    """Serialize a (possibly naive) UTC datetime as a tz-aware ISO string.
-
-    DB timestamps are stored as naive UTC; emitting them without a zone makes
-    Flutter's ``DateTime.parse`` read them as *local* time, so on a UTC+7 device
-    a fresh login shows as "7 giờ trước". Tagging UTC fixes the relative-time
-    display on the friend cards.
-    """
+    """Serialize a (possibly naive) UTC datetime as a tz-aware ISO string."""
     if dt is None:
         return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).isoformat()
+    return to_utc(dt).isoformat()
 
 
-def _utc_today(now: datetime) -> date:
-    return now.astimezone(timezone.utc).date()
-
-
-def _utc_day_bounds(now: datetime):
-    """[start, end) of the UTC calendar day for ``now`` as naive UTC datetimes,
-    matching how reminder rows store ``created_at``."""
-    now_utc = now.astimezone(timezone.utc).replace(tzinfo=None)
-    start = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
-    return start, start + timedelta(days=1)
-
-
-def _to_naive_local(dt: Optional[datetime]) -> Optional[datetime]:
-    """Drop to naive *server-local* time, matching how ``IntakeLog.logged_at``
-    is written (the intake CRUD uses ``datetime.now()``)."""
-    if dt is None:
-        return None
-    if dt.tzinfo is None:
-        return dt
-    return dt.astimezone().replace(tzinfo=None)
-
-
-def _now_local_naive(now: Optional[datetime]) -> datetime:
-    """Server-local naive 'now'. Intake timestamps are stored in local time, so
-    the "today" window and the last-drink recency check must use the same frame
-    (using UTC here made everyone read as 7h off on a UTC+7 box — thirsty never
-    triggered and early-morning logs fell outside "today")."""
-    return _now_utc(now).astimezone().replace(tzinfo=None)
-
-
-def _local_day_bounds(now_local: datetime):
-    """[start, end) of the local calendar day, matching logged_at's frame."""
-    start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
-    return start, start + timedelta(days=1)
-
-
-def reminders_sent_today(db, user_id: str, now: Optional[datetime] = None) -> int:
-    """Count hydration reminders the user has sent in the current UTC day."""
+def reminders_sent_today(
+    db, user_id: str, now: Optional[datetime] = None, tz_name: Optional[str] = None
+) -> int:
+    """Count hydration reminders the user has sent in their current local day."""
     from app.models import ReminderLog
 
     now = _now_utc(now)
-    start, end = _utc_day_bounds(now)
+    if tz_name is None:
+        user = db.query(User).filter(User.id == user_id).first()
+        tz_name = user.timezone if user else None
+    start_utc, end_utc = utc_bounds_for_local_date(user_today(tz_name, now), tz_name)
+    start_naive = start_utc.replace(tzinfo=None)
+    end_naive = end_utc.replace(tzinfo=None)
     return (
         db.query(ReminderLog)
         .filter(
             ReminderLog.user_id == user_id,
-            ReminderLog.created_at >= start,
-            ReminderLog.created_at < end,
+            ReminderLog.created_at >= start_naive,
+            ReminderLog.created_at < end_naive,
         )
         .count()
     )
@@ -149,24 +112,18 @@ def last_reminder_at(db, user_id: str, friend_id: str) -> Optional[datetime]:
 # --- per-friend derivation ----------------------------------------------
 
 
-def _status(
-    has_log_today: bool, last_log_at: Optional[datetime], now_local: datetime
-) -> str:
+def _status(has_log_today: bool, last_log_at: Optional[datetime], now: datetime) -> str:
     """Hydration-recency status (presence is reported separately via is_online).
 
     - ``dry``     : no water logged at all today ("khô").
     - ``thirsty`` : logged today, but the last drink was > THIRSTY_AFTER ago.
     - ``normal``  : logged today and drank within THIRSTY_AFTER ("đủ nước").
-
-    ``now_local`` and ``last_log_at`` are both server-local naive (logged_at's
-    frame); see _now_local_naive.
     """
     if not has_log_today or last_log_at is None:
         return "dry"
-    last = _to_naive_local(last_log_at)
-    if last is None:
-        return "dry"
-    return "thirsty" if (now_local - last) > THIRSTY_AFTER else "normal"
+    return (
+        "thirsty" if (to_utc(now) - to_utc(last_log_at)) > THIRSTY_AFTER else "normal"
+    )
 
 
 def _is_online(u: User, now: datetime) -> bool:
@@ -202,18 +159,18 @@ def _friend_dict(u: User, intake: Optional[tuple], now: datetime) -> dict:
     goal = u.daily_goal_ml or 2000
     daily_progress = round(min(sum_ml / goal, 1.0), 2) if goal else 0.0
     has_log_today = log_count > 0
-    now_local = _now_local_naive(now)
 
     return {
         "id": u.id,
         "username": u.username,
         "display_name": u.full_name or u.username,
         "avatar_url": f"/avatars/{u.avatar_id}" if u.avatar_id else None,
+        "frame_id": u.frame_id,
         "hydration_level": daily_progress,
         "daily_progress": daily_progress,
         "current_streak": u.current_streak or 0,
         "is_online": _is_online(u, now),
-        "status": _status(has_log_today, last_log_at, now_local),
+        "status": _status(has_log_today, last_log_at, now),
         "last_active": _last_active_iso(u),
         "weekly_rank": None,
         "weekly_score": None,
@@ -239,34 +196,50 @@ def _friend_users(db, user_id: str) -> List[User]:
     )
 
 
-def _intake_today(db, user_ids: List[str], now: datetime) -> TodayIntake:
-    """One query: each user's today (UTC day) intake aggregate.
+def _intake_today(db, users: List[User], now: datetime) -> TodayIntake:
+    """One query: each user's today (in their own timezone) intake aggregate.
 
-    Returns ``user_id -> (sum_effective_ml, last_logged_at, log_count)``. Drives
-    both the progress bar (sum / goal) and the hydration status (recency of the
-    last log) without touching ``DailySummary``.
+    Returns ``user_id -> (sum_effective_ml, last_logged_at, log_count)``.
     """
-    if not user_ids:
+    if not users:
         return {}
-    # logged_at is stored in server-local time, so bound the "today" window in
-    # the same frame (not UTC) — otherwise the window is shifted by the tz offset.
-    start, end = _local_day_bounds(_now_local_naive(now))
+    bounds_by_user = {
+        u.id: utc_bounds_for_local_date(user_today(u.timezone, now), u.timezone)
+        for u in users
+    }
+    min_start = min(b[0] for b in bounds_by_user.values())
+    max_end = max(b[1] for b in bounds_by_user.values())
+
     rows = (
         db.query(
             IntakeLog.user_id,
-            func.coalesce(func.sum(IntakeLog.effective_volume_ml), 0),
-            func.max(IntakeLog.logged_at),
-            func.count(IntakeLog.id),
+            IntakeLog.effective_volume_ml,
+            IntakeLog.logged_at,
         )
         .filter(
-            IntakeLog.user_id.in_(user_ids),
-            IntakeLog.logged_at >= start,
-            IntakeLog.logged_at < end,
+            IntakeLog.user_id.in_(list(bounds_by_user.keys())),
+            IntakeLog.logged_at >= min_start,
+            IntakeLog.logged_at < max_end,
         )
-        .group_by(IntakeLog.user_id)
         .all()
     )
-    return {r[0]: (int(r[1] or 0), r[2], int(r[3] or 0)) for r in rows}
+    acc: Dict[str, list] = {}
+    for uid, eff, logged_at in rows:
+        if logged_at is None:
+            continue
+        ts_utc = to_utc(logged_at)
+        start_utc, end_utc = bounds_by_user[uid]
+        if not (start_utc <= ts_utc < end_utc):
+            continue
+        cur = acc.get(uid)
+        if cur is None:
+            acc[uid] = [int(eff or 0), ts_utc, 1]
+        else:
+            cur[0] += int(eff or 0)
+            if ts_utc > cur[1]:
+                cur[1] = ts_utc
+            cur[2] += 1
+    return {uid: (v[0], v[1], v[2]) for uid, v in acc.items()}
 
 
 def _summaries_for_week(
@@ -296,7 +269,7 @@ def _summaries_for_week(
 def build_friends_payload(db, user: User, now: Optional[datetime] = None) -> dict:
     now = _now_utc(now)
     friends = _friend_users(db, user.id)
-    intake = _intake_today(db, [f.id for f in friends], now)
+    intake = _intake_today(db, friends, now)
     return {"friends": [_friend_dict(f, intake.get(f.id), now) for f in friends]}
 
 
@@ -315,8 +288,8 @@ def build_requests_payload(db, user: User, now: Optional[datetime] = None) -> di
         .order_by(FriendRequest.created_at.desc())
         .all()
     )
-    sender_ids = [r.sender_id for r in requests if r.sender_id]
-    intake = _intake_today(db, sender_ids, now)
+    senders = [r.sender for r in requests if r.sender is not None]
+    intake = _intake_today(db, senders, now)
 
     out = []
     for r in requests:
@@ -368,6 +341,7 @@ def _entry(u: User, stats: dict) -> dict:
         "username": u.username,
         "display_name": u.full_name or u.username,
         "avatar_url": f"/avatars/{u.avatar_id}" if u.avatar_id else None,
+        "frame_id": u.frame_id,
         "weekly_score": stats["hydration_percentage"],
         "hydration_percentage": stats["hydration_percentage"],
         "daily_goal_achieved": stats["daily_goal_achieved"],
@@ -380,7 +354,7 @@ def build_leaderboard_payload(db, user: User, now: Optional[datetime] = None) ->
     """Rank the user together with their friends over the current ISO week,
     by average goal-achievement % (tie-break: total ml). Single summary query."""
     now = _now_utc(now)
-    today = _utc_today(now)
+    today = user_today(user.timezone, now)
     monday = today - timedelta(days=today.weekday())
     days_elapsed = (today - monday).days + 1
 
@@ -457,6 +431,7 @@ def build_interaction_leaderboard(db, user: User) -> dict:
             "username": f.username,
             "display_name": f.full_name or f.username,
             "avatar_url": f"/avatars/{f.avatar_id}" if f.avatar_id else None,
+            "frame_id": f.frame_id,
             "interaction_count": counts.get(f.id, 0),
         }
         for f in friends

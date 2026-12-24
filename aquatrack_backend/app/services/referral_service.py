@@ -13,6 +13,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from app.crud.user import lock_user
 from app.models import Referral, User
 
 # One-time welcome bonus granted to the referred user on validation.
@@ -81,22 +82,21 @@ def validate_referral(
     Idempotent — only the first call does work (a referral validates once).
     Returns True when this call performed the validation, else False.
     """
-    referral = (
-        db.query(Referral)
-        .filter(
-            Referral.referred_id == referred_id,
-            Referral.validated_at.is_(None),
-        )
-        .first()
+    pending = db.query(Referral).filter(
+        Referral.referred_id == referred_id,
+        Referral.validated_at.is_(None),
     )
-    if referral is None:
+    if pending.first() is None:
         return False
+    referred = lock_user(db, referred_id)
+    referral = pending.populate_existing().first()
+    if referral is None:
+        return False  # another request validated it while we waited
 
     # Naive UTC to match the rest of the codebase (quest windows + every
     # counted source use naive UTC); an aware value would mis-compare on DBs
     # with real timestamptz columns.
     referral.validated_at = now or datetime.utcnow()
-    referred = db.query(User).filter(User.id == referred_id).first()
     if referred is not None:
         referred.coins = (referred.coins or 0) + WELCOME_BONUS_COINS
         db.add(referred)

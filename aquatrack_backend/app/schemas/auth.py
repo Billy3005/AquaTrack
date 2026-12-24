@@ -29,9 +29,10 @@ class RefreshToken(BaseModel):
 
 
 class TokenRefreshResponse(BaseModel):
-    """New access token response from refresh"""
+    """New access token and rotated refresh token response from refresh"""
 
     access_token: str
+    refresh_token: str
     token_type: str = "bearer"
     expires_in: int
 

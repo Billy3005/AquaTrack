@@ -6,7 +6,6 @@ import '../../../shared/storage/hive_storage_service.dart';
 import '../../../core/repositories/level_repository.dart';
 import '../../../core/repositories/user_repository.dart';
 import '../../../features/auth/presentation/providers/auth_providers.dart';
-import '../../../core/sync/level_sync_repository.dart';
 import '../widgets/achievement_badges_grid.dart';
 import '../widgets/avatar_collection_showcase.dart';
 
@@ -16,15 +15,6 @@ part 'level_provider.g.dart';
 @riverpod
 LevelRepository levelRepository(Ref ref) {
   return LevelRepository();
-}
-
-/// Provider for Level Sync Repository dependency injection
-/// Returns null to indicate sync is not available - app works offline-only
-@riverpod
-LevelSyncRepository? levelSyncRepositoryNullable(Ref ref) {
-  // Sync not configured - app works in offline-only mode
-  debugPrint('⚠️ Level sync not configured, running offline-only mode');
-  return null;
 }
 
 /// A level-up that just happened, carried on [LevelState] until the shell
@@ -125,11 +115,10 @@ class LevelState {
   }
 }
 
-/// Level system notifier với enhanced offline-first sync
+/// Level system notifier
 @riverpod
 class LevelNotifier extends _$LevelNotifier {
   LevelRepository? _levelRepository;
-  LevelSyncRepository? _levelSyncRepository;
 
   @override
   Future<LevelState> build() async {
@@ -142,17 +131,7 @@ class LevelNotifier extends _$LevelNotifier {
     // Initialize repositories via dependency injection (only if not already initialized)
     _levelRepository ??= ref.read(levelRepositoryProvider);
 
-    // Get sync repository (null if not configured)
-    _levelSyncRepository = ref.read(levelSyncRepositoryNullableProvider);
-    if (_levelSyncRepository == null) {
-      debugPrint('💾 LevelProvider: Running in offline-only mode');
-    }
-
-    // Load data and trigger background sync
-    final levelState = await _loadLevelDataFromApi();
-    _triggerBackgroundLevelSync();
-
-    return levelState;
+    return _loadLevelDataFromApi();
   }
 
   /// Load level data from API with fallback to local storage
@@ -722,22 +701,6 @@ class LevelNotifier extends _$LevelNotifier {
       state = AsyncValue.data(newState);
     } catch (error, stackTrace) {
       state = AsyncValue.error(error, stackTrace);
-    }
-  }
-
-  /// Trigger background level sync
-  void _triggerBackgroundLevelSync() {
-    if (_levelSyncRepository != null) {
-      // Sync level data in background
-      Future.microtask(() async {
-        try {
-          await _levelSyncRepository!.syncUserLevel();
-          await _levelSyncRepository!.syncAchievements();
-          debugPrint('✅ LevelNotifier: Background sync completed');
-        } catch (e) {
-          debugPrint('⚠️ LevelNotifier: Background sync failed: $e');
-        }
-      });
     }
   }
 }
