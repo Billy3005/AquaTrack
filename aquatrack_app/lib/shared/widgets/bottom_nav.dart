@@ -41,7 +41,7 @@ class BottomNavigationWrapper extends ConsumerStatefulWidget {
     (
       icon: Icons.chat_bubble,
       outlinedIcon: Icons.chat_bubble_outline,
-      label: 'Chat',
+      label: 'Coach',
       route: '/coach',
     ),
     (

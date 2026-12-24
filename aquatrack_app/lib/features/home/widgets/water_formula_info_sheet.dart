@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../core/hydration/water_goal.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_text_styles.dart';
 
 /// Public, plain-language explanation of how Wafubi derives a daily drink goal.
 /// Mirrors aquatrack_backend/aquatrack-water-formula.md and computes its worked
@@ -10,13 +12,10 @@ void showWaterFormulaInfoSheet(BuildContext context) {
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
+    backgroundColor: AppColors.overlay,
     builder: (_) => const _WaterFormulaSheet(),
   );
 }
-
-const _cyan = Color(0xFF38BDF8);
-const _cyanSoft = Color(0xFF7DD3FC);
 
 String _formatMl(int ml) {
   final sign = ml < 0 ? '−' : '';
@@ -24,7 +23,7 @@ String _formatMl(int ml) {
         RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
         (Match m) => '${m[1]}.',
       );
-  return '$sign${digits}ml';
+  return '$sign$digits ml';
 }
 
 String _formatSignedMl(int ml) {
@@ -33,7 +32,7 @@ String _formatSignedMl(int ml) {
         RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
         (Match m) => '${m[1]}.',
       );
-  return '$prefix${digits}ml';
+  return '$prefix$digits ml';
 }
 
 String _partLabel(String id) {
@@ -43,7 +42,7 @@ String _partLabel(String id) {
     case 'weight':
       return 'Cân nặng';
     case 'activity':
-      return 'Vận động & công việc';
+      return 'Vận động và công việc';
     case 'climate':
       return 'Thời tiết nóng ẩm';
     case 'pregnant':
@@ -64,11 +63,11 @@ String _buildWorkedExampleText() {
     jobType: 'mixed',
   );
   final lines = <String>[
-    'Nam · 28 tuổi · 75kg · năng động · hỗn hợp',
+    'Nam, 28 tuổi, 75 kg, năng động, công việc hỗn hợp',
     '',
   ];
   for (final part in result.breakdown) {
-    final label = _partLabel(part.id).padRight(20);
+    final label = _partLabel(part.id).padRight(22);
     final value =
         part.id == 'base' ? _formatMl(part.ml) : _formatSignedMl(part.ml);
     lines.add('$label = $value');
@@ -76,9 +75,8 @@ String _buildWorkedExampleText() {
   final liters =
       (result.totalMl / 1000).toStringAsFixed(2).replaceAll('.', ',');
   final cups = (result.totalMl / 250).round();
-  lines.add('──────────────────────────────');
-  lines.add('Làm tròn 50ml        = ${_formatMl(result.totalMl)}');
-  lines.add('≈ $liters lít · khoảng $cups cốc 250ml');
+  lines.add('Làm tròn 50 ml         = ${_formatMl(result.totalMl)}');
+  lines.add('Khoảng $liters lít ($cups cốc 250 ml)');
   return lines.join('\n');
 }
 
@@ -93,148 +91,154 @@ class _WaterFormulaSheet extends StatelessWidget {
     return Container(
       constraints: BoxConstraints(maxHeight: maxHeight),
       decoration: const BoxDecoration(
-        color: AppColors.nightBase,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        color: AppColors.surface,
+        borderRadius: AppRadius.sheetTop,
+        border: Border(
+          top: BorderSide(color: AppColors.borderColor, width: 1),
+        ),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(height: 12),
-          Container(
-            width: 38,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(2),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: AppSpacing.sm),
+            Container(
+              width: 36,
+              height: 4,
+              decoration: const BoxDecoration(
+                color: AppColors.disabled,
+                borderRadius: AppRadius.pill,
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                Icon(Icons.water_drop, color: _cyan, size: 22),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Cách Wafubi tính mục tiêu nước',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 4),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(height: AppSpacing.md),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: Row(
                 children: [
-                  const _Intro(),
-                  const SizedBox(height: 20),
-                  const _SectionTitle('Điều gì làm tăng mục tiêu'),
-                  const SizedBox(height: 10),
-                  const _Component(
-                    label: 'Mức nền theo tuổi và giới tính',
-                    value: '1.200–2.000ml',
-                    note: 'Theo khuyến nghị của Cơ quan An toàn Thực phẩm '
-                        'châu Âu (EFSA). Từ 14 tuổi: Nam 2.000ml, Nữ/Khác '
-                        '1.600ml. Trẻ 9–13 tuổi: 1.600 / 1.500ml. Dưới 9 tuổi: '
-                        '1.200ml.',
+                  const Icon(
+                    Icons.water_drop_outlined,
+                    color: AppColors.cyan,
+                    size: 22,
                   ),
-                  const _Component(
-                    label: 'Cân nặng',
-                    value: '+9,75ml / kg',
-                    note: 'Cân nặng cao hơn 70kg (nam) hoặc 60kg (nữ/khác) sẽ '
-                        'cộng thêm. Mục tiêu không giảm xuống dưới mức nền.',
-                  ),
-                  const _Component(
-                    label: 'Vận động và công việc',
-                    value: 'tối đa +584ml',
-                    note: 'Càng vận động nhiều hoặc làm việc tốn sức, mục tiêu '
-                        'càng cao, tối đa khoảng +580ml.',
-                  ),
-                  const _Component(
-                    label: 'Thời tiết nóng ẩm',
-                    value: '+300ml',
-                    note: 'Ước tính riêng của Wafubi cho thời tiết nóng ẩm ở '
-                        'Việt Nam (áp dụng từ 14 tuổi trở lên).',
-                  ),
-                  const _Component(
-                    label: 'Mang thai hoặc cho con bú',
-                    value: '+300 / +700ml',
-                    note: 'Chọn cả hai chỉ cộng 700ml. Trẻ dưới 14 tuổi giữ '
-                        'nguyên mức nền.',
-                  ),
-                  const _Component(
-                    label: 'Giới hạn từ 14 tuổi trở lên',
-                    value: '1.500–4.000ml',
-                    note: 'Ước tính riêng của Wafubi để giữ mục tiêu trong '
-                        'khoảng hợp lý, làm tròn đến 50ml gần nhất. Cà phê, '
-                        'rượu bia và rau củ không làm đổi mục tiêu.',
-                  ),
-                  const SizedBox(height: 16),
-                  const _SectionTitle('Cách tính từng loại đồ uống'),
-                  const SizedBox(height: 10),
-                  const _Component(
-                    label: 'Nước lọc, trà, cà phê, nước thể thao',
-                    value: '100%',
-                    note: 'Trà và cà phê uống điều độ vẫn giúp bù nước tương '
-                        'đương nước lọc.',
-                  ),
-                  const _Component(
-                    label: 'Nước ép · Đồ uống khác · Sinh tố',
-                    value: '90% · 90% · 85%',
-                    note: 'Ước lượng gần đúng theo lượng nước có trong đồ uống.',
-                  ),
-                  const SizedBox(height: 16),
-                  const _SectionTitle('Ví dụ thực tế'),
-                  const SizedBox(height: 8),
-                  _CodeBox(exampleText),
-                  const SizedBox(height: 20),
-                  const _SectionTitle('Lưu ý khi uống'),
-                  const SizedBox(height: 8),
-                  const Text(
-                    '• Con số này chỉ là gợi ý tham khảo. Cảm giác khát của '
-                    'cơ thể luôn quan trọng.\n'
-                    '• Chia nhỏ lượng nước trong ngày. Không uống quá khoảng '
-                    '1 lít trong 1 giờ.',
-                    style: TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 13,
-                      height: 1.55,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const _Disclaimer(),
-                  const SizedBox(height: 20),
-                  const _SectionTitle('Nguồn tham khảo'),
-                  const SizedBox(height: 8),
-                  const Text(
-                    '• Gandy 2015 (Bảng 1) — mức nước uống khuyến nghị theo '
-                    'tuổi, giới tính, thai kỳ và cho con bú\n'
-                    '• Yamada và cộng sự 2022 (Science, 5.604 người) — mức '
-                    'tăng nhu cầu nước theo cân nặng, vận động và thời tiết nóng\n'
-                    '• Killer và cộng sự 2014 (PLoS ONE) — uống cà phê điều độ '
-                    'không gây mất nước\n'
-                    '• Maughan và cộng sự 2016 (AJCN) — so sánh khả năng giữ '
-                    'nước giữa nước lọc, trà, cà phê, nước ép và nước thể thao',
-                    style: TextStyle(
-                      color: AppColors.textMuted,
-                      fontSize: 12,
-                      height: 1.55,
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: const Text(
+                        'Cách Wafubi tính mục tiêu nước',
+                        style: AppTextStyles.headlineSmall,
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-          ),
-        ],
+            const SizedBox(height: AppSpacing.xs),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.sm,
+                  AppSpacing.lg,
+                  AppSpacing.xl,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const _Intro(),
+                    const SizedBox(height: AppSpacing.lg),
+                    const _SectionTitle('Điều gì làm tăng mục tiêu'),
+                    const SizedBox(height: AppSpacing.sm),
+                    const _Component(
+                      label: 'Mức nền theo tuổi và giới tính',
+                      value: '1.200 đến 2.000 ml',
+                      note: 'Theo khuyến nghị của Cơ quan An toàn Thực phẩm '
+                          'châu Âu (EFSA). Từ 14 tuổi: Nam 2.000 ml, Nữ/Khác '
+                          '1.600 ml. Trẻ 9 đến 13 tuổi: 1.600 / 1.500 ml. Dưới '
+                          '9 tuổi: 1.200 ml.',
+                    ),
+                    const _Component(
+                      label: 'Cân nặng',
+                      value: '+9,75 ml / kg',
+                      note: 'Cân nặng cao hơn 70 kg (nam) hoặc 60 kg (nữ/khác) '
+                          'sẽ cộng thêm. Mục tiêu không giảm xuống dưới mức nền.',
+                    ),
+                    const _Component(
+                      label: 'Vận động và công việc',
+                      value: 'tối đa +584 ml',
+                      note: 'Càng vận động nhiều hoặc làm việc tốn sức, mục '
+                          'tiêu càng cao, tối đa khoảng +580 ml.',
+                    ),
+                    const _Component(
+                      label: 'Thời tiết nóng ẩm',
+                      value: '+300 ml',
+                      note: 'Ước tính riêng của Wafubi cho thời tiết nóng ẩm ở '
+                          'Việt Nam (áp dụng từ 14 tuổi trở lên).',
+                    ),
+                    const _Component(
+                      label: 'Mang thai hoặc cho con bú',
+                      value: '+300 / +700 ml',
+                      note: 'Chọn cả hai chỉ cộng 700 ml. Trẻ dưới 14 tuổi giữ '
+                          'nguyên mức nền.',
+                    ),
+                    const _Component(
+                      label: 'Giới hạn từ 14 tuổi trở lên',
+                      value: '1.500 đến 4.000 ml',
+                      note: 'Ước tính riêng của Wafubi để giữ mục tiêu trong '
+                          'khoảng hợp lý, làm tròn đến 50 ml gần nhất. Cà phê, '
+                          'rượu bia và rau củ không làm đổi mục tiêu.',
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    const _SectionTitle('Cách tính từng loại đồ uống'),
+                    const SizedBox(height: AppSpacing.sm),
+                    const _Component(
+                      label: 'Nước lọc, trà, cà phê, nước thể thao',
+                      value: '100%',
+                      note: 'Trà và cà phê uống điều độ vẫn giúp bù nước tương '
+                          'đương nước lọc.',
+                    ),
+                    const _Component(
+                      label: 'Nước ép, đồ uống khác, sinh tố',
+                      value: '90%, 90%, 85%',
+                      note: 'Ước lượng gần đúng theo lượng nước có trong đồ uống.',
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    const _SectionTitle('Ví dụ thực tế'),
+                    const SizedBox(height: AppSpacing.xs),
+                    _CodeBox(exampleText),
+                    const SizedBox(height: AppSpacing.lg),
+                    const _SectionTitle('Lưu ý khi uống'),
+                    const SizedBox(height: AppSpacing.xs),
+                    const Text(
+                      'Con số này chỉ là gợi ý tham khảo. Cảm giác khát của cơ '
+                      'thể luôn quan trọng.\n'
+                      'Chia nhỏ lượng nước trong ngày. Không uống quá khoảng '
+                      '1 lít trong 1 giờ.',
+                      style: AppTextStyles.bodyMedium,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    const _Disclaimer(),
+                    const SizedBox(height: AppSpacing.lg),
+                    const _SectionTitle('Nguồn tham khảo'),
+                    const SizedBox(height: AppSpacing.xs),
+                    const Text(
+                      'Gandy 2015 (Bảng 1): mức nước uống khuyến nghị theo '
+                      'tuổi, giới tính, thai kỳ và cho con bú.\n'
+                      'Yamada và cộng sự 2022 (Science, 5.604 người): mức tăng '
+                      'nhu cầu nước theo cân nặng, vận động và thời tiết nóng.\n'
+                      'Killer và cộng sự 2014 (PLoS ONE): uống cà phê điều độ '
+                      'không gây mất nước.\n'
+                      'Maughan và cộng sự 2016 (AJCN): so sánh khả năng giữ '
+                      'nước giữa nước lọc, trà, cà phê, nước ép và nước thể thao.',
+                      style: AppTextStyles.labelSmall,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -247,13 +251,9 @@ class _Intro extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Text(
       'Mục tiêu hằng ngày của Wafubi là lượng đồ uống mỗi ngày (nước lọc, trà, '
-      'cà phê, nước ép, sinh tố…), không tính nước có sẵn trong thức ăn. '
+      'cà phê, nước ép, sinh tố), không tính nước có sẵn trong thức ăn. '
       'Con số này là mức gợi ý dựa trên các nghiên cứu về nhu cầu nước.',
-      style: TextStyle(
-        color: AppColors.textSecondary,
-        fontSize: 13.5,
-        height: 1.5,
-      ),
+      style: AppTextStyles.bodyMedium,
     );
   }
 }
@@ -266,9 +266,8 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: const TextStyle(
-        color: _cyanSoft,
-        fontSize: 13.5,
+      style: AppTextStyles.titleSmall.copyWith(
+        color: AppColors.cyanLight,
         fontWeight: FontWeight.w700,
       ),
     );
@@ -283,19 +282,18 @@ class _CodeBox extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.28),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: _cyan.withValues(alpha: 0.18)),
+        color: AppColors.background,
+        borderRadius: AppRadius.surfaceAll,
+        border: Border.all(color: AppColors.borderColor),
       ),
       child: Text(
         text,
-        style: const TextStyle(
-          color: Color(0xFFBAE6FD),
-          fontSize: 12.5,
+        style: AppTextStyles.labelSmall.copyWith(
+          color: AppColors.cyanLight,
+          fontFeatures: AppTextStyles.tabularFigures,
           height: 1.55,
-          fontFamily: 'monospace',
         ),
       ),
     );
@@ -315,54 +313,50 @@ class _Component extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
             width: 6,
             height: 6,
-            margin: const EdgeInsets.only(top: 6),
-            decoration:
-                const BoxDecoration(color: _cyan, shape: BoxShape.circle),
+            margin: const EdgeInsets.only(top: 7),
+            decoration: const BoxDecoration(
+              color: AppColors.cyan,
+              shape: BoxShape.circle,
+            ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: Text(
                         label,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
+                        style: AppTextStyles.titleSmall.copyWith(
+                          color: AppColors.textPrimary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: AppSpacing.xs),
                     Text(
                       value,
-                      style: const TextStyle(
-                        color: _cyanSoft,
-                        fontSize: 13,
+                      style: AppTextStyles.labelMedium.copyWith(
+                        color: AppColors.cyanLight,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: AppSpacing.xxs),
                 Text(
                   note,
-                  style: const TextStyle(
-                    color: AppColors.textMuted,
-                    fontSize: 11.5,
-                    height: 1.35,
-                  ),
+                  style: AppTextStyles.labelSmall,
                 ),
               ],
             ),
@@ -379,27 +373,30 @@ class _Disclaimer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppSpacing.sm),
       decoration: BoxDecoration(
-        color: const Color(0xFFFBBF24).withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
-        border:
-            Border.all(color: const Color(0xFFFBBF24).withValues(alpha: 0.3)),
+        color: AppColors.surfaceLight,
+        borderRadius: AppRadius.surfaceAll,
+        border: Border.all(
+          color: AppColors.warning.withValues(alpha: 0.4),
+        ),
       ),
-      child: const Row(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_outline, color: Color(0xFFFBBF24), size: 18),
-          SizedBox(width: 10),
+          const Icon(
+            Icons.info_outline_rounded,
+            color: AppColors.warning,
+            size: 18,
+          ),
+          const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
               'Nếu bạn có bệnh thận hoặc tim mạch, con số trong ứng dụng chỉ '
-              'là mức nền tham khảo chung — không phải giới hạn điều trị. '
+              'là mức nền tham khảo chung, không phải giới hạn điều trị. '
               'Hãy uống theo đúng lượng nước bác sĩ của bạn chỉ định.',
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 12,
-                height: 1.45,
+              style: AppTextStyles.labelSmall.copyWith(
+                color: AppColors.textPrimary,
               ),
             ),
           ),

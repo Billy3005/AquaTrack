@@ -354,10 +354,12 @@ void main() {
       await tester.tap(find.text('Ghi 250 ml'));
       await tester.pumpAndSettle();
 
-      // Refused item must NOT count toward total (remains 1000 ml).
+      // Refused item must NOT count toward total (remains 1000 ml) and must
+      // show plain Vietnamese text (never raw English 422).
       expect(
           container.read(homeNotifierProvider).value!.totalEffectiveMl, 1000);
-      expect(find.textContaining('Invalid volume'), findsOneWidget);
+      expect(find.textContaining('Invalid volume'), findsNothing);
+      expect(find.textContaining('Không thể lưu'), findsOneWidget);
       final deleteBtn = find.text('Xoá');
       expect(deleteBtn, findsOneWidget);
 

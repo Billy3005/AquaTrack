@@ -114,9 +114,9 @@ class HomeFormatters {
     }
     if (rawPercent >= 100) {
       if (streak > 0) {
-        return 'Chuỗi $streak ngày liên tiếp. Hỏi Aqua cách giữ nhịp đều cho ngày mai.';
+        return 'Chuỗi $streak ngày liên tiếp. Hỏi Coach cách giữ nhịp đều cho ngày mai.';
       }
-      return 'Nhịp hôm nay rất ổn. Hỏi Aqua về thói quen uống nước của bạn.';
+      return 'Nhịp hôm nay rất ổn. Hỏi Coach về thói quen uống nước của bạn.';
     }
     if (isNight) {
       return 'Muộn rồi, uống lượng vừa phải để không ảnh hưởng giấc ngủ.';
@@ -132,13 +132,13 @@ class HomeFormatters {
         return 'Đã qua trưa, nhịp hôm nay hơi chậm. Nhấp đều mỗi tiếng một lần nhé.';
       }
       if (streak > 0) {
-        return 'Đang giữ chuỗi $streak ngày. Hỏi Aqua cách chia nước cho buổi chiều.';
+        return 'Đang giữ chuỗi $streak ngày. Hỏi Coach cách chia nước cho buổi chiều.';
       }
-      return 'Nhịp buổi chiều khá ổn. Hỏi Aqua về thói quen uống nước của bạn.';
+      return 'Nhịp buổi chiều khá ổn. Hỏi Coach về thói quen uống nước của bạn.';
     }
     if (streak > 0) {
       return 'Chuỗi $streak ngày đang nối tiếp. Uống rải đều trước tối muộn nhé.';
     }
-    return 'Hỏi Aqua về thói quen uống nước của bạn.';
+    return 'Hỏi Coach về thói quen uống nước của bạn.';
   }
 }

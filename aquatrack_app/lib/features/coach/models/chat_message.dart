@@ -1,9 +1,9 @@
 import 'dart:math';
 
-/// Types of chat messages in coach conversation
+/// Types of chat messages in Coach conversations.
 enum MessageType { text, suggestion, achievement, reminder, welcomeCard }
 
-/// Quick reply option for user responses
+/// Quick reply option attached to a Coach response.
 class QuickReply {
   final String id;
   final String text;
@@ -17,20 +17,19 @@ class QuickReply {
 
   factory QuickReply.fromJson(Map<String, dynamic> json) {
     return QuickReply(
-      id: json['id'] as String,
-      text: json['text'] as String,
-      action: json['action'] as String?,
+      id: (json['id'] ?? '').toString(),
+      text: (json['text'] ?? '').toString(),
+      action: json['action']?.toString(),
     );
   }
 }
 
-/// Chat message model for AQUA AI Coach conversations
+/// Chat message model for Coach conversations.
 class ChatMessage {
   static final _random = Random();
 
-  /// Generate unique ID for messages
   static String _generateId() {
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final timestamp = DateTime.now().microsecondsSinceEpoch;
     final randomSuffix = _random.nextInt(9999);
     return '${timestamp}_$randomSuffix';
   }
@@ -42,6 +41,8 @@ class ChatMessage {
   final MessageType type;
   final List<QuickReply> quickReplies;
   final bool isTyping;
+  final bool sendFailed;
+  final String? failureMessage;
 
   const ChatMessage({
     required this.id,
@@ -51,28 +52,37 @@ class ChatMessage {
     this.type = MessageType.text,
     this.quickReplies = const [],
     this.isTyping = false,
+    this.sendFailed = false,
+    this.failureMessage,
   });
 
-  /// Create user message
-  factory ChatMessage.user({required String content, DateTime? timestamp}) {
+  factory ChatMessage.user({
+    String? id,
+    required String content,
+    DateTime? timestamp,
+    bool sendFailed = false,
+    String? failureMessage,
+  }) {
     return ChatMessage(
-      id: _generateId(),
+      id: id ?? _generateId(),
       content: content,
       isFromUser: true,
       timestamp: timestamp ?? DateTime.now(),
       type: MessageType.text,
+      sendFailed: sendFailed,
+      failureMessage: failureMessage,
     );
   }
 
-  /// Create AI message
   factory ChatMessage.ai({
+    String? id,
     required String content,
     MessageType type = MessageType.text,
     List<QuickReply> quickReplies = const [],
     DateTime? timestamp,
   }) {
     return ChatMessage(
-      id: _generateId(),
+      id: id ?? _generateId(),
       content: content,
       isFromUser: false,
       timestamp: timestamp ?? DateTime.now(),
@@ -81,7 +91,6 @@ class ChatMessage {
     );
   }
 
-  /// Create typing indicator
   factory ChatMessage.typing() {
     return ChatMessage(
       id: 'typing',
@@ -92,7 +101,6 @@ class ChatMessage {
     );
   }
 
-  /// Copy with modifications
   ChatMessage copyWith({
     String? id,
     String? content,
@@ -101,6 +109,9 @@ class ChatMessage {
     MessageType? type,
     List<QuickReply>? quickReplies,
     bool? isTyping,
+    bool? sendFailed,
+    String? failureMessage,
+    bool clearFailure = false,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -110,10 +121,12 @@ class ChatMessage {
       type: type ?? this.type,
       quickReplies: quickReplies ?? this.quickReplies,
       isTyping: isTyping ?? this.isTyping,
+      sendFailed: sendFailed ?? this.sendFailed,
+      failureMessage:
+          clearFailure ? null : (failureMessage ?? this.failureMessage),
     );
   }
 
-  /// Convert to JSON for storage
   Map<String, dynamic> toJson() {
     return {
       'id': id,
@@ -123,15 +136,16 @@ class ChatMessage {
       'type': type.name,
       'quickReplies': quickReplies.map((qr) => qr.toJson()).toList(),
       'isTyping': isTyping,
+      'sendFailed': sendFailed,
+      'failureMessage': failureMessage,
     };
   }
 
-  /// Create from JSON
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
     return ChatMessage(
-      id: json['id'] as String,
-      content: json['content'] as String,
-      isFromUser: json['isFromUser'] as bool,
+      id: (json['id'] ?? '').toString(),
+      content: (json['content'] ?? '').toString(),
+      isFromUser: json['isFromUser'] as bool? ?? false,
       timestamp: DateTime.parse(json['timestamp'] as String),
       type: MessageType.values.firstWhere(
         (e) => e.name == json['type'],
@@ -142,101 +156,74 @@ class ChatMessage {
               .toList() ??
           [],
       isTyping: json['isTyping'] as bool? ?? false,
+      sendFailed: json['sendFailed'] as bool? ?? false,
+      failureMessage: json['failureMessage'] as String?,
     );
   }
 
-  /// Check if message is from today
-  bool get isFromToday {
-    final now = DateTime.now();
-    return timestamp.year == now.year &&
-        timestamp.month == now.month &&
-        timestamp.day == now.day;
-  }
-
-  /// Get time display string
   String get timeDisplay {
-    return '${timestamp.hour.toString().padLeft(2, '0')}:${timestamp.minute.toString().padLeft(2, '0')}';
+    final local = timestamp.isUtc ? timestamp.toLocal() : timestamp;
+    return '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
   }
 }
 
-/// Conversation state model
+/// Conversation state for Coach screen.
 class ConversationState {
   final List<ChatMessage> messages;
+  final String? sessionId;
+  final bool isLoadingHistory;
+  final bool isLoadingOlder;
   final bool isAiTyping;
-  final String? contextData;
+  final bool hasMoreHistory;
+  final int? nextHistoryPage;
+  final String? loadError;
+  final bool isOffline;
   final DateTime lastUpdated;
 
   const ConversationState({
     this.messages = const [],
+    this.sessionId,
+    this.isLoadingHistory = false,
+    this.isLoadingOlder = false,
     this.isAiTyping = false,
-    this.contextData,
+    this.hasMoreHistory = false,
+    this.nextHistoryPage,
+    this.loadError,
+    this.isOffline = false,
     required this.lastUpdated,
   });
 
   ConversationState copyWith({
     List<ChatMessage>? messages,
+    String? sessionId,
+    bool clearSessionId = false,
+    bool? isLoadingHistory,
+    bool? isLoadingOlder,
     bool? isAiTyping,
-    String? contextData,
+    bool? hasMoreHistory,
+    int? nextHistoryPage,
+    bool clearNextHistoryPage = false,
+    String? loadError,
+    bool clearLoadError = false,
+    bool? isOffline,
     DateTime? lastUpdated,
   }) {
     return ConversationState(
       messages: messages ?? this.messages,
+      sessionId: clearSessionId ? null : (sessionId ?? this.sessionId),
+      isLoadingHistory: isLoadingHistory ?? this.isLoadingHistory,
+      isLoadingOlder: isLoadingOlder ?? this.isLoadingOlder,
       isAiTyping: isAiTyping ?? this.isAiTyping,
-      contextData: contextData ?? this.contextData,
-      lastUpdated: lastUpdated ?? this.lastUpdated,
+      hasMoreHistory: hasMoreHistory ?? this.hasMoreHistory,
+      nextHistoryPage: clearNextHistoryPage
+          ? null
+          : (nextHistoryPage ?? this.nextHistoryPage),
+      loadError: clearLoadError ? null : (loadError ?? this.loadError),
+      isOffline: isOffline ?? this.isOffline,
+      lastUpdated: lastUpdated ?? DateTime.now(),
     );
   }
 
-  /// Add new message to conversation
-  ConversationState addMessage(ChatMessage message) {
-    final updatedMessages = [...messages];
-
-    // Remove typing indicator if exists
-    updatedMessages.removeWhere((msg) => msg.isTyping);
-
-    // Add new message
-    updatedMessages.add(message);
-
-    return copyWith(messages: updatedMessages, lastUpdated: DateTime.now());
-  }
-
-  /// Start AI typing indicator
-  ConversationState startTyping() {
-    if (isAiTyping) return this;
-
-    return copyWith(
-      messages: [...messages, ChatMessage.typing()],
-      isAiTyping: true,
-    );
-  }
-
-  /// Stop AI typing indicator
-  ConversationState stopTyping() {
-    final updatedMessages = messages.where((msg) => !msg.isTyping).toList();
-
-    return copyWith(messages: updatedMessages, isAiTyping: false);
-  }
-
-  /// Get messages from today
-  List<ChatMessage> get todaysMessages {
-    return messages.where((msg) => msg.isFromToday).toList();
-  }
-
-  /// Get last user message
-  ChatMessage? get lastUserMessage {
-    try {
-      return messages.lastWhere((msg) => msg.isFromUser);
-    } catch (e) {
-      return null;
-    }
-  }
-
-  /// Get last AI message
-  ChatMessage? get lastAiMessage {
-    try {
-      return messages.lastWhere((msg) => !msg.isFromUser && !msg.isTyping);
-    } catch (e) {
-      return null;
-    }
-  }
+  bool get isEmptyConversation =>
+      !isLoadingHistory && loadError == null && messages.isEmpty;
 }

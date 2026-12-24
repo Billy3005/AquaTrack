@@ -4,736 +4,451 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../shared/models/daily_summary.dart';
+import '../../core/theme/app_spacing.dart';
+import '../../core/theme/app_text_styles.dart';
+import '../../shared/utils/friendly_error.dart';
+import '../../shared/widgets/ui/ui.dart';
 import '../home/providers/home_provider.dart';
+import '../home/widgets/home_formatters.dart';
 import 'models/chat_message.dart';
 import 'providers/coach_chat_provider.dart';
 
-/// Coach Screen - Complete redesign matching docs/prototype/project/components/coach.jsx
+/// Coach screen ("Mực nước"): calm chat, readable bubbles, message box above
+/// the keyboard, clear loading/offline/empty states, and real quick-reply
+/// actions per the server contract.
 class CoachScreenRedesign extends ConsumerStatefulWidget {
-  const CoachScreenRedesign({super.key});
+  final ValueChanged<String>? onNavigateRoute;
+
+  const CoachScreenRedesign({super.key, this.onNavigateRoute});
 
   @override
   ConsumerState<CoachScreenRedesign> createState() =>
       _CoachScreenRedesignState();
 }
 
-class _CoachScreenRedesignState extends ConsumerState<CoachScreenRedesign>
-    with TickerProviderStateMixin {
-  late TextEditingController _textController;
-  late ScrollController _scrollController;
-  late AnimationController _typingController;
-  late Animation<double> _typingAnimation;
+class _CoachScreenRedesignState extends ConsumerState<CoachScreenRedesign> {
+  static const List<QuickReply> _starterSuggestions = <QuickReply>[
+    QuickReply(
+      id: 'starter_today',
+      text: 'Hôm nay mình uống ổn chưa?',
+    ),
+    QuickReply(
+      id: 'starter_schedule',
+      text: 'Gợi ý cách chia giờ uống nước',
+    ),
+    QuickReply(
+      id: 'starter_coffee',
+      text: 'Uống trà và cà phê có tính vào lượng nước không?',
+    ),
+  ];
 
-  // Messages are now handled by provider
+  late final TextEditingController _textController;
+  late final ScrollController _scrollController;
+  bool _isLoggingWater = false;
 
   @override
   void initState() {
     super.initState();
     _textController = TextEditingController();
-    _scrollController = ScrollController();
-    _typingController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 800),
-    );
-    _typingAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _typingController, curve: Curves.easeInOut),
-    );
-
-    _typingController.repeat(reverse: true);
+    _scrollController = ScrollController()..addListener(_handleScroll);
   }
 
   @override
   void dispose() {
+    _scrollController.removeListener(_handleScroll);
     _textController.dispose();
     _scrollController.dispose();
-    _typingController.dispose();
     super.dispose();
   }
 
-  Future<void> _sendMessage(String text) async {
-    if (text.trim().isEmpty) return;
-
-    _textController.clear();
-
-    // Send message via provider
-    await ref.read(coachChatNotifierProvider.notifier).sendMessage(text);
-
-    _scrollToBottom();
-  }
-
-  Future<void> _handleQuickReply(String reply) async {
-    // Handle special actions
-    if (reply == 'Uống 250ml ngay') {
-      // Log water
-      await ref.read(homeNotifierProvider.notifier).quickLog(250);
+  // The list grows upwards from the newest message, so offset 0 is the bottom
+  // and older pages arrive above without moving what is being read.
+  void _handleScroll() {
+    final position = _scrollController.position;
+    if (position.pixels >= position.maxScrollExtent - 200) {
+      ref.read(coachChatNotifierProvider.notifier).loadOlderMessages();
     }
-
-    // Send as message via provider
-    await ref.read(coachChatNotifierProvider.notifier).sendMessage(reply);
   }
 
   void _scrollToBottom() {
-    Future.delayed(const Duration(milliseconds: 100), () {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
-    });
+    if (!_scrollController.hasClients) return;
+    if (AppMotion.reduceMotion(context)) {
+      _scrollController.jumpTo(0);
+    } else {
+      _scrollController.animateTo(
+        0,
+        duration: AppMotion.standard,
+        curve: AppMotion.standardCurve,
+      );
+    }
   }
 
-  /// Build empty state when no messages
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 80,
-            height: 80,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                colors: [
-                  AppColors.cyanAccent.withValues(alpha: 0.2),
-                  AppColors.cyanAccent.withValues(alpha: 0.1),
-                ],
-              ),
-              border: Border.all(
-                color: AppColors.cyanAccent.withValues(alpha: 0.3),
-              ),
-            ),
-            child: Icon(
-              Icons.chat_bubble_outline,
-              size: 32,
-              color: AppColors.cyanAccent,
-            ),
+  Future<void> _sendMessage(String text) async {
+    final trimmed = text.trim();
+    final notifier = ref.read(coachChatNotifierProvider.notifier);
+    if (trimmed.isEmpty || !notifier.canSend) return;
+
+    // A suggestion is sent as it is; it must not wipe what is being typed.
+    if (_textController.text.trim() == trimmed) _textController.clear();
+    _scrollToBottom();
+    await notifier.sendMessage(trimmed);
+  }
+
+  Future<void> _handleQuickReply(QuickReply reply) async {
+    HapticFeedback.lightImpact();
+    final intent = parseCoachQuickReplyAction(reply);
+
+    switch (intent.kind) {
+      case CoachQuickReplyKind.logWater:
+        await _logWaterFromQuickReply(intent.volumeMl!);
+        break;
+      case CoachQuickReplyKind.openStats:
+        _navigate('/stats');
+        break;
+      case CoachQuickReplyKind.openReminders:
+        _navigate('/profile');
+        break;
+      case CoachQuickReplyKind.openBody:
+        _navigate('/body');
+        break;
+      case CoachQuickReplyKind.sendMessage:
+        await _sendMessage(intent.text ?? reply.text);
+        break;
+    }
+  }
+
+  void _navigate(String route) {
+    if (widget.onNavigateRoute != null) {
+      widget.onNavigateRoute!(route);
+      return;
+    }
+    context.go(route);
+  }
+
+  Future<void> _logWaterFromQuickReply(int ml) async {
+    // Saving can take a few seconds; a second tap meanwhile is not a second
+    // drink.
+    if (_isLoggingWater) return;
+    _isLoggingWater = true;
+    try {
+      final outcome = await ref.read(homeNotifierProvider.notifier).logDrink(
+            volumeMl: ml,
+            liquidType: 'water',
+            source: 'coach',
+            awaitFirstAttempt: true,
+          );
+      if (!mounted) return;
+
+      if (outcome.status == DrinkLogResultStatus.refused) {
+        AppSnackBar.showError(
+          context,
+          outcome.errorMessage ?? 'Không thể lưu lần uống này.',
+        );
+        return;
+      }
+
+      final formatted = HomeFormatters.formatMl(ml);
+      if (outcome.status == DrinkLogResultStatus.confirmed) {
+        final msg = outcome.xpEarned > 0
+            ? 'Đã ghi $formatted ml. +${outcome.xpEarned} XP'
+            : 'Đã ghi $formatted ml.';
+        AppSnackBar.showSuccess(context, msg);
+      } else {
+        AppSnackBar.showInfo(
+          context,
+          'Đã lưu trên máy. Sẽ gửi khi có mạng.',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        AppSnackBar.showError(
+          context,
+          friendlyErrorMessage(
+            e,
+            fallback: 'Không thể lưu lần uống này. Thử lại nhé.',
           ),
-          const SizedBox(height: 16),
-          Text(
-            'Bắt đầu cuộc trò chuyện',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'AQUA AI Coach sẵn sàng hỗ trợ bạn!',
-            style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
-          ),
-        ],
-      ),
-    );
+        );
+      }
+    } finally {
+      _isLoggingWater = false;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final homeSummaryAsync = ref.watch(homeNotifierProvider);
     final conversationState = ref.watch(coachChatNotifierProvider);
 
     return Scaffold(
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        color: AppColors.nightBase,
-        child: SafeArea(
-          child: Column(
-            children: [
-              // Header
-              _buildHeader(homeSummaryAsync),
-
-              // Messages
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(14, 16, 14, 8),
-                  child: Column(
-                    children: [
-                      // Day separator
-                      _buildDaySeparator(),
-                      const SizedBox(height: 14),
-
-                      // Message list
-                      Expanded(
-                        child: conversationState.messages.isEmpty
-                            ? _buildEmptyState()
-                            : ListView.builder(
-                                controller: _scrollController,
-                                itemCount: conversationState.messages.length,
-                                itemBuilder: (context, index) {
-                                  final message =
-                                      conversationState.messages[index];
-                                  return message.isTyping
-                                      ? _buildThinkingIndicator()
-                                      : _buildMessageBubble(message);
-                                },
-                              ),
-                      ),
-                    ],
-                  ),
-                ),
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.lg,
+                AppSpacing.xs,
               ),
-
-              // Input composer
-              _buildComposer(),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader(AsyncValue<DailySummary> homeSummaryAsync) {
-    return homeSummaryAsync.when(
-      data: (summary) {
-        final current = summary.totalEffectiveMl;
-        final goal = summary.dailyGoalMl;
-        final percent = ((current / goal) * 100).clamp(0, 100).round();
-
-        return Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFF0A2545), AppColors.nightBase],
-            ),
-          ),
-          padding: const EdgeInsets.fromLTRB(16, 50, 16, 14),
-          child: Column(
-            children: [
-              // Top row with AI info and close button
-              Row(
-                children: [
-                  // AI Avatar
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      gradient: const RadialGradient(
-                        center: Alignment(0.3, 0.3),
-                        colors: [Color(0xFF7DD3FC), Color(0xFF0EA5E9)],
-                      ),
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(
-                            0x9938BDF8,
-                          ), // rgba(56,189,248,0.6)
-                          blurRadius: 20,
-                        ),
-                      ],
-                    ),
-                    child: const Center(
-                      child: SizedBox(
-                        width: 10,
-                        height: 10,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                    ),
+              child: AppScreenHeader(
+                title: 'Coach',
+                showBack: false,
+                trailing: PopupMenuButton<String>(
+                  tooltip: 'Tùy chọn',
+                  color: AppColors.surfaceLight,
+                  icon: const Icon(
+                    Icons.more_horiz_rounded,
+                    color: AppColors.textPrimary,
                   ),
-                  const SizedBox(width: 12),
-
-                  // Title and status
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Aqua AI',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF10B981),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 5),
-                            const Text(
-                              'online · context-aware',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Color(0xFF86EFAC),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Close button
-                  GestureDetector(
-                    onTap: () => context.go('/'),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.06),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.1),
-                        ),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
+                  onSelected: (value) {
+                    if (value == 'new_chat') {
+                      ref
+                          .read(coachChatNotifierProvider.notifier)
+                          .startNewConversation();
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem<String>(
+                      value: 'new_chat',
                       child: Text(
-                        'Đóng',
-                        style: TextStyle(
-                          fontSize: 12,
+                        'Cuộc trò chuyện mới',
+                        style: AppTextStyles.bodyMedium.copyWith(
                           color: AppColors.textPrimary,
-                          fontFamily: 'SF Pro Text',
                         ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              // Progress bar
-              Container(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                decoration: BoxDecoration(
-                  color: const Color(0x99081E38), // rgba(8,30,56,0.6)
-                  border: Border.all(
-                    color: const Color(0x3338BDF8), // rgba(56,189,248,0.2)
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.water_drop,
-                      color: Color(0xFF38BDF8),
-                      size: 18,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          // Progress text
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                '${current.toString()} / ${goal.toString()}ml',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.textPrimary,
-                                  fontWeight: FontWeight.w600,
-                                  fontFamily: 'SF Pro Text',
-                                ),
-                              ),
-                              Text(
-                                '$percent%',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.glow,
-                                  fontWeight: FontWeight.w600,
-                                  fontFamily: 'SF Pro Rounded',
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-
-                          // Progress bar
-                          Container(
-                            height: 5,
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: FractionallySizedBox(
-                              alignment: Alignment.centerLeft,
-                              widthFactor: percent / 100,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      Color(0xFF0EA5E9),
-                                      Color(0xFF38BDF8),
-                                    ],
-                                  ),
-                                  borderRadius: BorderRadius.circular(999),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(
-                                        0x9938BDF8,
-                                      ), // rgba(56,189,248,0.6)
-                                      blurRadius: 8,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
-        );
-      },
-      loading: () => _buildHeaderLoading(),
-      error: (error, stack) => _buildHeaderError(),
-    );
-  }
-
-  Widget _buildHeaderLoading() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF0A2545), AppColors.nightBase],
-        ),
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 50, 16, 14),
-      child: const Center(child: CircularProgressIndicator()),
-    );
-  }
-
-  Widget _buildHeaderError() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF0A2545), AppColors.nightBase],
-        ),
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 50, 16, 14),
-      child: const Text(
-        'Error loading data',
-        style: TextStyle(color: AppColors.error),
-      ),
-    );
-  }
-
-  Widget _buildDaySeparator() {
-    return Text(
-      'HÔM NAY',
-      style: TextStyle(
-        fontSize: 10,
-        color: AppColors.textMuted,
-        fontFamily: 'SF Pro Text',
-        letterSpacing: 0.1,
-        fontWeight: FontWeight.w600,
-      ),
-    );
-  }
-
-  /// Build thinking indicator with animation
-  Widget _buildThinkingIndicator() {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.of(context).size.width * 0.78,
             ),
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1E3A5F),
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(4),
-                topRight: Radius.circular(14),
-                bottomLeft: Radius.circular(14),
-                bottomRight: Radius.circular(14),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              child: Text(
+                'Coach đưa ra gợi ý chung, không thay lời khuyên của bác sĩ.',
+                style: AppTextStyles.labelSmall,
               ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+            const SizedBox(height: AppSpacing.sm),
+            Expanded(
+              child: _buildBody(conversationState),
+            ),
+            _buildComposer(
+              isBusy: conversationState.isAiTyping ||
+                  conversationState.isLoadingHistory,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(ConversationState state) {
+    if (state.isLoadingHistory) {
+      return const _CoachLoadingView();
+    }
+
+    if (state.loadError != null && state.messages.isEmpty) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: AppErrorState(
+            title: state.isOffline
+                ? 'Đang ngoại tuyến'
+                : 'Không tải được cuộc trò chuyện',
+            message: state.isOffline
+                ? 'Cần kết nối mạng để trò chuyện với Coach. Kiểm tra mạng rồi thử lại.'
+                : state.loadError!,
+            retryLabel: 'Thử lại',
+            onRetry: () => ref
+                .read(coachChatNotifierProvider.notifier)
+                .loadLatestSession(),
+          ),
+        ),
+      );
+    }
+
+    if (state.messages.isEmpty) {
+      return _buildFirstOpenView();
+    }
+
+    final messages = state.messages;
+    final typingRows = state.isAiTyping ? 1 : 0;
+
+    return ListView.builder(
+      controller: _scrollController,
+      reverse: true,
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.xs,
+        AppSpacing.lg,
+        AppSpacing.md,
+      ),
+      itemCount: typingRows + messages.length + (state.isLoadingOlder ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (index < typingRows) return const _CoachTypingRow();
+
+        final position = messages.length - 1 - (index - typingRows);
+        if (position < 0) return const _OlderMessagesLoading();
+
+        final message = messages[position];
+        return _CoachMessageBubble(
+          key: ValueKey(message.id),
+          message: message,
+          // Buttons under older answers are about a moment that has passed.
+          showQuickReplies:
+              position == messages.length - 1 && !state.isAiTyping,
+          onQuickReplyTap: _handleQuickReply,
+          onRetry: message.sendFailed
+              ? () => ref
+                  .read(coachChatNotifierProvider.notifier)
+                  .retryMessage(message.id)
+              : null,
+        );
+      },
+    );
+  }
+
+  Widget _buildFirstOpenView() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppSurface(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Đang suy nghĩ',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    height: 1.45,
-                    fontFamily: 'SF Pro Text',
-                    color: Color(0xFFBAE6FD),
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: const BoxDecoration(
+                        color: AppColors.surfaceLight,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.water_drop_outlined,
+                        size: 20,
+                        color: AppColors.cyanLight,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    const Text('Coach', style: AppTextStyles.titleLarge),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  'Coach xem lượng nước bạn đã uống hôm nay để gợi ý giờ uống phù hợp và trả lời thắc mắc về thói quen uống nước.',
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.textPrimary,
                   ),
                 ),
-                const SizedBox(width: 8),
-                AnimatedBuilder(
-                  animation: _typingAnimation,
-                  builder: (context, child) {
-                    return Row(
-                      children: List.generate(3, (index) {
-                        double delay = index * 0.3;
-                        double opacity =
-                            ((_typingAnimation.value + delay) % 1.0);
-                        if (opacity > 0.5) opacity = 1.0 - opacity;
-                        opacity = opacity * 2; // Make it more visible
-
-                        return Container(
-                          margin: EdgeInsets.only(
-                            left: index > 0 ? 3 : 0,
-                          ),
-                          child: Opacity(
-                            opacity: opacity.clamp(0.3, 1.0),
-                            child: Container(
-                              width: 4,
-                              height: 4,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF38BDF8),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
-                    );
-                  },
+                const SizedBox(height: AppSpacing.md),
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    for (final suggestion in _starterSuggestions)
+                      AppPillChoice(
+                        label: suggestion.text,
+                        selected: false,
+                        onTap: () => _handleQuickReply(suggestion),
+                      ),
+                  ],
                 ),
               ],
             ),
           ),
-
-          // Time
-          Container(
-            margin: const EdgeInsets.only(top: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              '${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}',
-              style: const TextStyle(
-                fontSize: 9.5,
-                color: AppColors.textMuted,
-                fontFamily: 'SF Pro Text',
-              ),
-            ),
-          ),
         ],
       ),
     );
   }
 
-  Widget _buildMessageBubble(ChatMessage message) {
-    final isAi = !message.isFromUser;
-
+  Widget _buildComposer({required bool isBusy}) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment:
-            isAi ? CrossAxisAlignment.start : CrossAxisAlignment.end,
-        children: [
-          Container(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.of(context).size.width * 0.78,
-            ),
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-            decoration: BoxDecoration(
-              color: isAi ? const Color(0xFF1E3A5F) : null,
-              gradient: isAi
-                  ? null
-                  : const LinearGradient(
-                      begin: Alignment(-1.35, -1.35),
-                      end: Alignment(1.35, 1.35),
-                      colors: [Color(0xFF0EA5E9), Color(0xFF0284C7)],
-                    ),
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(isAi ? 4 : 14),
-                topRight: Radius.circular(isAi ? 14 : 4),
-                bottomLeft: const Radius.circular(14),
-                bottomRight: const Radius.circular(14),
-              ),
-              boxShadow: isAi
-                  ? null
-                  : [
-                      BoxShadow(
-                        color: const Color(0x400EA5E9), // rgba(14,165,233,0.25)
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-            ),
-            child: Text(
-              message.content,
-              style: TextStyle(
-                fontSize: 13.5,
-                height: 1.45,
-                fontFamily: 'SF Pro Text',
-                color: isAi ? const Color(0xFFBAE6FD) : Colors.white,
-              ),
-            ),
-          ),
-
-          // Quick replies
-          if (message.quickReplies.isNotEmpty)
-            Container(
-              margin: const EdgeInsets.only(top: 8),
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.of(context).size.width * 0.85,
-              ),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: message.quickReplies.map((reply) {
-                  return GestureDetector(
-                    onTap: () => _handleQuickReply(reply.text),
-                    child: Container(
-                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-                      decoration: BoxDecoration(
-                        color: const Color(0x1F38BDF8), // rgba(56,189,248,0.12)
-                        border: Border.all(
-                          color: const Color(
-                            0x4D38BDF8,
-                          ), // rgba(56,189,248,0.3)
-                        ),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        reply.text,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontFamily: 'SF Pro Text',
-                          fontWeight: FontWeight.w500,
-                          color: Color(0xFFBAE6FD),
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
-
-          // Time
-          Container(
-            margin: const EdgeInsets.only(top: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              message.timeDisplay,
-              style: TextStyle(
-                fontSize: 9.5,
-                color: AppColors.textMuted,
-                fontFamily: 'SF Pro Text',
-              ),
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.sm,
+        AppSpacing.lg,
+        AppSpacing.sm,
       ),
-    );
-  }
-
-  Widget _buildComposer() {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 28),
       decoration: const BoxDecoration(
-        color: Color(0xF20B1626),
+        color: AppColors.surface,
         border: Border(
-          top: BorderSide(color: Color(0x1A38BDF8)),
+          top: BorderSide(color: AppColors.dividerColor, width: 1),
         ),
       ),
       child: ValueListenableBuilder<TextEditingValue>(
         valueListenable: _textController,
         builder: (context, value, _) {
-          final hasText = value.text.trim().isNotEmpty;
-          return AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            constraints: const BoxConstraints(minHeight: 52),
-            padding: const EdgeInsets.fromLTRB(20, 5, 6, 5),
-            decoration: BoxDecoration(
-              color: AppColors.nightCard,
-              borderRadius: BorderRadius.circular(28),
-              border: Border.all(
-                color: hasText
-                    ? const Color(0xFF38BDF8).withValues(alpha: 0.45)
-                    : Colors.white.withValues(alpha: 0.08),
-                width: 1.2,
+          final canSend = !isBusy && value.text.trim().isNotEmpty;
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _textController,
+                  minLines: 1,
+                  maxLines: 4,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: canSend ? _sendMessage : null,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.textPrimary,
+                  ),
+                  decoration: const InputDecoration(
+                    hintText: 'Hỏi Coach về lượng nước hôm nay...',
+                    hintStyle: AppTextStyles.bodyMedium,
+                    filled: true,
+                    fillColor: AppColors.background,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.sm,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: AppRadius.surfaceAll,
+                      borderSide: BorderSide(color: AppColors.borderColor),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: AppRadius.surfaceAll,
+                      borderSide: BorderSide(color: AppColors.borderColor),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: AppRadius.surfaceAll,
+                      borderSide: BorderSide(color: AppColors.cyan, width: 1.5),
+                    ),
+                  ),
+                ),
               ),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _textController,
-                    maxLines: null,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: AppColors.textPrimary,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: 'Hỏi Aqua AI bất cứ điều gì...',
-                      hintStyle: TextStyle(
-                        color: AppColors.textMuted,
-                        fontSize: 14,
+              const SizedBox(width: AppSpacing.xs),
+              Semantics(
+                button: true,
+                enabled: canSend,
+                label: 'Gửi tin nhắn',
+                child: Material(
+                  color: canSend ? AppColors.cyan : AppColors.surfaceLight,
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: canSend
+                        ? () => _sendMessage(_textController.text)
+                        : null,
+                    customBorder: const CircleBorder(),
+                    child: SizedBox(
+                      width: AppSpacing.minTouchTarget,
+                      height: AppSpacing.minTouchTarget,
+                      child: Icon(
+                        Icons.arrow_upward_rounded,
+                        size: 22,
+                        color: canSend ? AppColors.onCyan : AppColors.disabled,
                       ),
-                      filled: false,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      errorBorder: InputBorder.none,
-                      focusedErrorBorder: InputBorder.none,
-                      disabledBorder: InputBorder.none,
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                    ),
-                    onSubmitted: _sendMessage,
-                    textInputAction: TextInputAction.send,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                GestureDetector(
-                  onTap:
-                      hasText ? () => _sendMessage(_textController.text) : null,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: hasText
-                          ? const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [Color(0xFF0EA5E9), Color(0xFF38BDF8)],
-                            )
-                          : null,
-                      color: hasText ? null : const Color(0x2038BDF8),
-                      boxShadow: hasText
-                          ? [
-                              BoxShadow(
-                                color: const Color(0xFF0EA5E9)
-                                    .withValues(alpha: 0.4),
-                                blurRadius: 10,
-                                offset: const Offset(0, 3),
-                              ),
-                            ]
-                          : null,
-                    ),
-                    child: const Icon(
-                      Icons.arrow_upward_rounded,
-                      color: Colors.white,
-                      size: 20,
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           );
         },
       ),
@@ -741,5 +456,201 @@ class _CoachScreenRedesignState extends ConsumerState<CoachScreenRedesign>
   }
 }
 
-// Message model
-// Local classes removed - using models/chat_message.dart instead
+class _CoachMessageBubble extends StatelessWidget {
+  final ChatMessage message;
+  final bool showQuickReplies;
+  final ValueChanged<QuickReply> onQuickReplyTap;
+  final VoidCallback? onRetry;
+
+  const _CoachMessageBubble({
+    super.key,
+    required this.message,
+    required this.showQuickReplies,
+    required this.onQuickReplyTap,
+    this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isUser = message.isFromUser;
+    final maxWidth = MediaQuery.of(context).size.width * 0.80;
+
+    final Color bgColor;
+    final Color textColor;
+    final Border? border;
+
+    if (isUser && message.sendFailed) {
+      bgColor = AppColors.errorSurface;
+      textColor = AppColors.textPrimary;
+      border = Border.all(color: AppColors.error);
+    } else if (isUser) {
+      bgColor = AppColors.cyan;
+      textColor = AppColors.onCyan;
+      border = null;
+    } else {
+      bgColor = AppColors.surface;
+      textColor = AppColors.textPrimary;
+      border = Border.all(color: AppColors.borderColor);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: Column(
+        crossAxisAlignment:
+            isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          Container(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm,
+            ),
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius: AppRadius.surfaceAll,
+              border: border,
+            ),
+            child: Text(
+              message.content,
+              style: AppTextStyles.bodyMedium.copyWith(color: textColor),
+            ),
+          ),
+          if (message.sendFailed) ...[
+            const SizedBox(height: AppSpacing.xs),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    message.failureMessage ?? 'Không gửi được tin nhắn.',
+                    style: AppTextStyles.labelSmall.copyWith(
+                      color: AppColors.error,
+                    ),
+                    textAlign: TextAlign.right,
+                  ),
+                  if (onRetry != null) ...[
+                    const SizedBox(height: AppSpacing.xxs),
+                    AppButton.secondary(
+                      label: 'Gửi lại',
+                      icon: Icons.refresh_rounded,
+                      onPressed: onRetry,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+          if (!isUser &&
+              showQuickReplies &&
+              message.quickReplies.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth),
+              child: Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  for (final reply in message.quickReplies)
+                    AppPillChoice(
+                      label: reply.text,
+                      selected: false,
+                      onTap: () => onQuickReplyTap(reply),
+                    ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.xxs),
+          Text(
+            message.timeDisplay,
+            style: AppTextStyles.labelSmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OlderMessagesLoading extends StatelessWidget {
+  const _OlderMessagesLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.only(bottom: AppSpacing.md),
+      child: Center(
+        child: SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: AppColors.cyan,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CoachTypingRow extends StatelessWidget {
+  const _CoachTypingRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = AppMotion.reduceMotion(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: AppSurface(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.sm,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!reduce) ...[
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.cyanLight,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+              ],
+              const Text(
+                'Coach đang trả lời...',
+                style: AppTextStyles.bodyMedium,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CoachLoadingView extends StatelessWidget {
+  const _CoachLoadingView();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.all(AppSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppSkeleton(height: 64),
+          SizedBox(height: AppSpacing.md),
+          AppSkeleton(height: 48),
+          SizedBox(height: AppSpacing.md),
+          AppSkeleton(height: 72),
+        ],
+      ),
+    );
+  }
+}

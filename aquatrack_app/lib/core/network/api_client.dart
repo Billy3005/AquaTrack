@@ -335,6 +335,9 @@ class ApiClientImpl implements ApiClient {
   ApiException _handleError(dynamic error) {
     if (error is DioException) {
       final statusCode = error.response?.statusCode ?? 0;
+      final retryAfterSeconds = statusCode == 429
+          ? _extractRetryAfterSeconds(error.response)
+          : null;
       String message;
 
       switch (error.type) {
@@ -363,10 +366,41 @@ class ApiClientImpl implements ApiClient {
           break;
       }
 
-      return ApiException(message, statusCode, error);
+      return ApiException(
+        message,
+        statusCode,
+        error,
+        retryAfterSeconds,
+      );
     }
 
     return ApiException('An unexpected error occurred', 0, error);
+  }
+
+  int? _extractRetryAfterSeconds(Response? response) {
+    if (response == null) return null;
+    final data = response.data;
+    if (data is Map) {
+      final direct = _parsePositiveInt(data['retry_after_seconds']);
+      if (direct != null) return direct;
+      final detail = data['detail'];
+      if (detail is Map) {
+        final nested = _parsePositiveInt(detail['retry_after_seconds']);
+        if (nested != null) return nested;
+      }
+    }
+    final header = response.headers.value('retry-after');
+    return _parsePositiveInt(header);
+  }
+
+  int? _parsePositiveInt(dynamic raw) {
+    if (raw is int) return raw;
+    if (raw is num) return raw.ceil();
+    if (raw is String) {
+      final parsed = int.tryParse(raw.trim());
+      if (parsed != null) return parsed;
+    }
+    return null;
   }
 
   /// Extract error message from API response
@@ -418,10 +452,36 @@ class ApiException implements Exception {
   final int statusCode;
   final dynamic originalError;
 
-  const ApiException(this.message, this.statusCode, [this.originalError]);
+  /// Populated on HTTP 429 from `retry_after_seconds` (or `Retry-After` header).
+  final int? retryAfterSeconds;
+
+  const ApiException(
+    this.message,
+    this.statusCode, [
+    this.originalError,
+    this.retryAfterSeconds,
+  ]);
+
+  bool get isRateLimited => statusCode == 429;
 
   @override
   String toString() => 'ApiException($statusCode): $message';
+}
+
+/// Plain Vietnamese message for HTTP 429 rate-limit responses.
+///
+/// Under an hour: tells the user how many seconds or minutes to wait.
+/// An hour or more (daily cap): tells them to continue tomorrow.
+String formatRateLimitMessage(int? retryAfterSeconds) {
+  if (retryAfterSeconds != null && retryAfterSeconds < 3600) {
+    if (retryAfterSeconds < 60) {
+      final secs = retryAfterSeconds <= 0 ? 1 : retryAfterSeconds;
+      return 'Bạn thao tác hơi nhanh. Thử lại sau $secs giây.';
+    }
+    final mins = (retryAfterSeconds / 60).ceil();
+    return 'Bạn thao tác hơi nhanh. Thử lại sau $mins phút.';
+  }
+  return 'Bạn đã dùng hết lượt hôm nay. Mai dùng tiếp nhé.';
 }
 
 /// Abstract interface for network client
