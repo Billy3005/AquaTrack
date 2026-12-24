@@ -54,6 +54,7 @@ def _auth_response(user) -> dict:
             "username": user.username,
             "full_name": user.full_name,
             "avatar_id": user.avatar_id,
+            "frame_id": user.frame_id,
             "level": user.current_level,
             "total_xp": user.total_xp,
             "daily_goal_ml": user.daily_goal_ml,

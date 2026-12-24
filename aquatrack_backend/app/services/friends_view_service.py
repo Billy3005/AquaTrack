@@ -165,6 +165,7 @@ def _friend_dict(u: User, intake: Optional[tuple], now: datetime) -> dict:
         "username": u.username,
         "display_name": u.full_name or u.username,
         "avatar_url": f"/avatars/{u.avatar_id}" if u.avatar_id else None,
+        "frame_id": u.frame_id,
         "hydration_level": daily_progress,
         "daily_progress": daily_progress,
         "current_streak": u.current_streak or 0,
@@ -340,6 +341,7 @@ def _entry(u: User, stats: dict) -> dict:
         "username": u.username,
         "display_name": u.full_name or u.username,
         "avatar_url": f"/avatars/{u.avatar_id}" if u.avatar_id else None,
+        "frame_id": u.frame_id,
         "weekly_score": stats["hydration_percentage"],
         "hydration_percentage": stats["hydration_percentage"],
         "daily_goal_achieved": stats["daily_goal_achieved"],
@@ -429,6 +431,7 @@ def build_interaction_leaderboard(db, user: User) -> dict:
             "username": f.username,
             "display_name": f.full_name or f.username,
             "avatar_url": f"/avatars/{f.avatar_id}" if f.avatar_id else None,
+            "frame_id": f.frame_id,
             "interaction_count": counts.get(f.id, 0),
         }
         for f in friends

@@ -18,6 +18,7 @@ class FriendOut(BaseModel):
     username: str
     display_name: str
     avatar_url: Optional[str] = None
+    frame_id: Optional[str] = None
     hydration_level: float
     daily_progress: float
     current_streak: int
@@ -52,6 +53,7 @@ class LeaderboardEntryOut(BaseModel):
     username: str
     display_name: str
     avatar_url: Optional[str] = None
+    frame_id: Optional[str] = None
     weekly_score: float
     hydration_percentage: float
     daily_goal_achieved: int
@@ -68,6 +70,7 @@ class InteractionEntryOut(BaseModel):
     username: str
     display_name: str
     avatar_url: Optional[str] = None
+    frame_id: Optional[str] = None
     interaction_count: int
     rank: int
 

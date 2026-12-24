@@ -115,6 +115,13 @@ def _ensure_user_columns() -> None:
                     "WHERE avatar_id IS NULL OR avatar_id LIKE 'avatar%'"
                 )
             )
+        if "owned_frames" not in existing:
+            # Avatar Frames rollout (ADR 0014).
+            conn.execute(
+                text("ALTER TABLE users ADD COLUMN owned_frames JSON DEFAULT '[]'")
+            )
+        if "frame_id" not in existing:
+            conn.execute(text("ALTER TABLE users ADD COLUMN frame_id VARCHAR"))
         if "streak_freeze_owned" not in existing:
             # Streak Freeze rollout (ADR 0004): binary inventory + the missed days
             # a Freeze has bridged so the derived streak stays continuous.
