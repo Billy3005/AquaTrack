@@ -1,0 +1,3 @@
+tags:
+  screenshots:
+    skip: "Visual review screenshots run on demand: flutter test -t screenshots --run-skipped"

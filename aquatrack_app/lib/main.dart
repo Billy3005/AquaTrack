@@ -8,11 +8,15 @@ import 'core/di/app_providers.dart';
 import 'core/error/error_handler.dart';
 import 'shared/storage/hive_storage_service.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/font_licenses.dart';
 import 'core/services/app_service.dart';
 
 Future<void> main() async {
   // Ensure Flutter bindings are initialized
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Register OFL notices for bundled Be Vietnam Pro & Bricolage Grotesque fonts.
+  registerFontLicenses();
 
   // Initialize global error handling
   AppErrorHandler.initialize();

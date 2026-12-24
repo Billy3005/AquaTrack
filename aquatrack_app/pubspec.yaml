@@ -57,3 +57,23 @@ flutter:
 
   assets:
     - assets/models/
+    - assets/fonts/be_vietnam_pro/OFL.txt
+    - assets/fonts/bricolage_grotesque/OFL.txt
+
+  fonts:
+    - family: BeVietnamPro
+      fonts:
+        - asset: assets/fonts/be_vietnam_pro/BeVietnamPro-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/be_vietnam_pro/BeVietnamPro-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/be_vietnam_pro/BeVietnamPro-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/be_vietnam_pro/BeVietnamPro-Bold.ttf
+          weight: 700
+    - family: BricolageGrotesque
+      fonts:
+        - asset: assets/fonts/bricolage_grotesque/BricolageGrotesque-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/bricolage_grotesque/BricolageGrotesque-ExtraBold.ttf
+          weight: 800
