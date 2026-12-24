@@ -52,12 +52,10 @@ class _StatsScreenRedesignState extends ConsumerState<StatsScreenRedesign> {
   }
 
   String _leadSentence(StatsData data) {
-    final periodName =
-        data.period == StatsPeriod.week ? 'tuần này' : 'tháng này';
     if (!data.hasAnyLogs) {
-      return 'Chưa có dữ liệu uống nước trong $periodName.';
+      return 'Chưa có dữ liệu uống nước trong ${data.period.days} ngày qua.';
     }
-    return 'Đạt mục tiêu ${data.daysAchieved} trong ${data.effectiveDaysAnalyzed} ngày.';
+    return 'Đạt mục tiêu ${data.daysAchieved} trong ${data.effectiveDaysAnalyzed} ngày qua.';
   }
 
   @override
@@ -119,7 +117,7 @@ class _StatsScreenRedesignState extends ConsumerState<StatsScreenRedesign> {
           children: [
             Expanded(
               child: AppPillChoice(
-                label: 'Tuần',
+                label: '7 ngày',
                 selected: period == StatsPeriod.week,
                 semanticLabel: 'Xem thống kê 7 ngày',
                 onTap: () => _selectPeriod(StatsPeriod.week),
@@ -128,7 +126,7 @@ class _StatsScreenRedesignState extends ConsumerState<StatsScreenRedesign> {
             const SizedBox(width: AppSpacing.sm),
             Expanded(
               child: AppPillChoice(
-                label: 'Tháng',
+                label: '30 ngày',
                 selected: period == StatsPeriod.month,
                 semanticLabel: 'Xem thống kê 30 ngày',
                 onTap: () => _selectPeriod(StatsPeriod.month),
@@ -189,7 +187,7 @@ class _StatsScreenRedesignState extends ConsumerState<StatsScreenRedesign> {
             icon: Icons.bar_chart_rounded,
             title: 'Chưa có dữ liệu thống kê',
             message:
-                'Hãy ghi nhận ly nước đầu tiên để theo dõi tiến độ theo tuần và tháng.',
+                'Hãy ghi nhận ly nước đầu tiên để theo dõi tiến độ 7 ngày và 30 ngày.',
             actionLabel: 'Tải lại',
             onAction: _retrying ? null : _handleRefresh,
           ),

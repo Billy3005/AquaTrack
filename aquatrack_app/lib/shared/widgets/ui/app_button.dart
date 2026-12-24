@@ -29,6 +29,10 @@ class AppButton extends StatefulWidget {
   final bool expand;
   final String? semanticLabel;
 
+  /// Text buttons only: drops the side padding so the label lines up with the
+  /// edge of the content around it.
+  final bool flush;
+
   const AppButton({
     super.key,
     required this.label,
@@ -38,6 +42,7 @@ class AppButton extends StatefulWidget {
     this.icon,
     this.expand = false,
     this.semanticLabel,
+    this.flush = false,
   });
 
   const AppButton.primary({
@@ -48,7 +53,8 @@ class AppButton extends StatefulWidget {
     this.icon,
     this.expand = false,
     this.semanticLabel,
-  }) : variant = AppButtonVariant.primary;
+  })  : variant = AppButtonVariant.primary,
+        flush = false;
 
   const AppButton.secondary({
     super.key,
@@ -58,7 +64,8 @@ class AppButton extends StatefulWidget {
     this.icon,
     this.expand = false,
     this.semanticLabel,
-  }) : variant = AppButtonVariant.secondary;
+  })  : variant = AppButtonVariant.secondary,
+        flush = false;
 
   const AppButton.text({
     super.key,
@@ -68,6 +75,7 @@ class AppButton extends StatefulWidget {
     this.icon,
     this.expand = false,
     this.semanticLabel,
+    this.flush = false,
   }) : variant = AppButtonVariant.text;
 
   @override
@@ -111,7 +119,7 @@ class _AppButtonState extends State<AppButton> {
     final child = Padding(
       padding: EdgeInsets.symmetric(
         horizontal: widget.variant == AppButtonVariant.text
-            ? AppSpacing.md
+            ? (widget.flush ? AppSpacing.xxs : AppSpacing.md)
             : AppSpacing.lg,
         vertical: AppSpacing.sm,
       ),

@@ -162,7 +162,7 @@ void main() {
           currentXp: 120,
           xpForNextLevel: 1200,
           coinsAwarded: 70,
-          rankName: 'Người uống nước đều đặn',
+          rankName: 'Người uống đều',
           onDone: () {},
         ),
       ),

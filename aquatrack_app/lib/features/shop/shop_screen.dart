@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/number_format.dart';
 import '../../shared/utils/friendly_error.dart';
 import '../../shared/widgets/coin_badge.dart';
 import '../../shared/widgets/ui/ui.dart';
@@ -13,14 +14,6 @@ import '../avatars/data/avatar_catalog.dart';
 import '../avatars/widgets/aqua_avatar.dart';
 import '../profile/providers/profile_provider.dart';
 import 'providers/shop_providers.dart';
-
-/// Formats an integer with Vietnamese dot thousand separators (e.g. `1.250`).
-String formatShopNumber(int value) {
-  return value.toString().replaceAllMapped(
-        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-        (m) => '${m[1]}.',
-      );
-}
 
 /// Cửa hàng — coin storefront (ADR 0004) selling Streak Freeze and
 /// coin-purchasable avatars in the "Mực nước" design language.
@@ -187,7 +180,8 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
         const SizedBox(height: AppSpacing.md),
         LargeCoinBadge(
           amount: profile.coins,
-          subtitle: 'Số dư hiện có',
+          subtitle: 'Số dư hiện có, làm nhiệm vụ để kiếm thêm',
+          actionLabel: 'mở nhiệm vụ',
           onTap: _openMissions,
         ),
         const SizedBox(height: AppSpacing.xl),
@@ -361,7 +355,7 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
 
     if (canAfford) {
       return AppButton.primary(
-        label: 'Mua, ${formatShopNumber(price)} xu',
+        label: 'Mua, ${formatThousands(price)} xu',
         isLoading: busy,
         expand: true,
         onPressed: _busyId == null ? onBuy : null,
@@ -389,7 +383,7 @@ class _ShopScreenState extends ConsumerState<ShopScreen> {
           const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Text(
-              'Thiếu ${formatShopNumber(missing)} xu (giá ${formatShopNumber(price)} xu)',
+              'Thiếu ${formatThousands(missing)} xu (giá ${formatThousands(price)} xu)',
               style: AppTextStyles.labelMedium.copyWith(
                 color: AppColors.textPrimary,
                 fontFeatures: AppTextStyles.tabularFigures,
@@ -494,7 +488,7 @@ class _ShopAvatarRow extends StatelessWidget {
                 )
               else if (canAfford)
                 AppButton.primary(
-                  label: 'Mua, ${formatShopNumber(price)} xu',
+                  label: 'Mua, ${formatThousands(price)} xu',
                   isLoading: busy,
                   expand: true,
                   onPressed: anyBusy ? null : onBuy,
@@ -521,7 +515,7 @@ class _ShopAvatarRow extends StatelessWidget {
                       const SizedBox(width: AppSpacing.xs),
                       Expanded(
                         child: Text(
-                          'Thiếu ${formatShopNumber(missing)} xu (giá ${formatShopNumber(price)} xu)',
+                          'Thiếu ${formatThousands(missing)} xu (giá ${formatThousands(price)} xu)',
                           style: AppTextStyles.labelMedium.copyWith(
                             color: AppColors.textPrimary,
                             fontFeatures: AppTextStyles.tabularFigures,

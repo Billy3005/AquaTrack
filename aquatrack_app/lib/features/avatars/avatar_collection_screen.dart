@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/number_format.dart';
 import '../../shared/utils/friendly_error.dart';
 import '../../shared/widgets/coin_badge.dart';
 import '../../shared/widgets/ui/ui.dart';
@@ -12,32 +13,21 @@ import '../profile/providers/profile_provider.dart';
 import 'data/avatar_catalog.dart';
 import 'widgets/aqua_avatar.dart';
 
-/// Formats an integer with Vietnamese dot thousand separators (e.g. `2.500`).
-String formatAvatarNumber(int value) {
-  return value.toString().replaceAllMapped(
-        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-        (m) => '${m[1]}.',
-      );
-}
-
 /// Plain Vietnamese unlock instruction shown on locked avatar tiles and sheets.
 String formatAvatarUnlockHint(AquaAvatarSpec spec) {
   final u = spec.unlock;
   if (spec.isDefault) return 'Có sẵn từ đầu';
   if (u.levelReq != null && u.coinPrice != null) {
-    return 'Cấp ${u.levelReq} hoặc ${formatAvatarNumber(u.coinPrice!)} xu';
+    return 'Cấp ${u.levelReq} hoặc ${formatThousands(u.coinPrice!)} xu';
   }
   if (u.coinPrice != null) {
-    return 'Mua ${formatAvatarNumber(u.coinPrice!)} xu';
+    return 'Mua ${formatThousands(u.coinPrice!)} xu';
   }
   if (u.streakReq != null) {
     return 'Chuỗi ${u.streakReq} ngày';
   }
   if (u.levelReq != null) {
     return 'Đạt cấp ${u.levelReq}';
-  }
-  if (u.type == UnlockType.mission) {
-    return 'Nhiệm vụ ${u.sub}';
   }
   return u.label;
 }
@@ -703,7 +693,7 @@ class _AvatarDetailSheetState extends ConsumerState<_AvatarDetailSheet> {
       final price = unlock.coinPrice!;
       if (coins >= price) {
         return AppButton.primary(
-          label: 'Mua, ${formatAvatarNumber(price)} xu',
+          label: 'Mua, ${formatThousands(price)} xu',
           isLoading: _busy,
           expand: true,
           onPressed: _busy ? null : _purchase,
@@ -723,7 +713,7 @@ class _AvatarDetailSheetState extends ConsumerState<_AvatarDetailSheet> {
             const SizedBox(width: AppSpacing.xs),
             Expanded(
               child: Text(
-                'Thiếu ${formatAvatarNumber(missing)} xu để mua (giá ${formatAvatarNumber(price)} xu).',
+                'Thiếu ${formatThousands(missing)} xu để mua (giá ${formatThousands(price)} xu).',
                 style: AppTextStyles.bodyMedium.copyWith(
                   color: AppColors.textPrimary,
                   fontFeatures: AppTextStyles.tabularFigures,
@@ -749,9 +739,7 @@ class _AvatarDetailSheetState extends ConsumerState<_AvatarDetailSheet> {
           const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Text(
-              unlock.type == UnlockType.mission
-                  ? 'Hoàn thành nhiệm vụ ${unlock.sub} để mở khóa.'
-                  : 'Cần ${formatAvatarUnlockHint(spec).toLowerCase()} để mở khóa.',
+              'Cần ${formatAvatarUnlockHint(spec).toLowerCase()} để mở khóa.',
               style: AppTextStyles.bodyMedium.copyWith(
                 color: AppColors.textPrimary,
               ),
@@ -769,8 +757,6 @@ class _AvatarDetailSheetState extends ConsumerState<_AvatarDetailSheet> {
         return Icons.monetization_on_outlined;
       case UnlockType.streak:
         return Icons.local_fire_department_rounded;
-      case UnlockType.mission:
-        return Icons.flag_outlined;
       case UnlockType.level:
         return Icons.military_tech_outlined;
     }

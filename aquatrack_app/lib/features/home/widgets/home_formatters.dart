@@ -1,17 +1,11 @@
+import '../../../core/utils/number_format.dart';
+
 /// Formatting and plain-Vietnamese copy helpers for the Home screen.
 class HomeFormatters {
   HomeFormatters._();
 
   /// Formats millilitres with Vietnamese thousands dots (e.g. `1250` -> `1.250`).
-  static String formatMl(int ml) {
-    final negative = ml < 0;
-    final digits = ml.abs().toString();
-    final formatted = digits.replaceAllMapped(
-      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-      (m) => '${m[1]}.',
-    );
-    return negative ? '-$formatted' : formatted;
-  }
+  static String formatMl(int ml) => formatThousands(ml);
 
   /// Sensibly rounds a measuring-cup tick value for fraction [fraction] of
   /// [goalMl]. The 100% mark always shows the exact goal; intermediate marks
@@ -55,17 +49,6 @@ class HomeFormatters {
       default:
         return 'Nước lọc';
     }
-  }
-
-  /// Vietnamese rank title for a user level.
-  static String levelName(int level) {
-    if (level >= 50) return 'Thần nước';
-    if (level >= 40) return 'Chuyên gia hydration';
-    if (level >= 30) return 'Bậc thầy nước';
-    if (level >= 20) return 'Ninja hydration';
-    if (level >= 10) return 'Chiến binh nước';
-    if (level >= 5) return 'Người uống nước';
-    return 'Tân binh';
   }
 
   /// One plain Vietnamese sentence inside the hero vessel describing progress

@@ -1,8 +1,7 @@
 """Avatar ownership + coin purchase rules.
 
 Ownership is permanent and comes from either a derived threshold
-(level/streak) or a stored coin purchase. The default avatar is always owned;
-mission avatars are never ownable yet.
+(level/streak) or a stored coin purchase. The default avatar is always owned.
 """
 
 import pytest
@@ -51,7 +50,7 @@ def test_cannot_buy_non_coin_avatar(db, user):
     with pytest.raises(AvatarPurchaseError):
         AvatarService.purchase(db, user, "long_thuy")  # streak-only
     with pytest.raises(AvatarPurchaseError):
-        AvatarService.purchase(db, user, "lam_ha")  # mission
+        AvatarService.purchase(db, user, "lam_ha")  # streak only
 
 
 def test_dual_unlock_owned_by_level_or_coin(db, user):

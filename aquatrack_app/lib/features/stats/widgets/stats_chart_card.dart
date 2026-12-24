@@ -5,23 +5,12 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/number_format.dart';
 import '../../../shared/widgets/ui/app_surface.dart';
 import '../providers/stats_provider.dart';
 
 /// Formats integer millilitres with Vietnamese dot thousands separators.
-String formatStatsMl(num value) {
-  final rounded = value.round();
-  final raw = rounded.abs().toString();
-  final buffer = StringBuffer();
-  for (int i = 0; i < raw.length; i++) {
-    if (i > 0 && (raw.length - i) % 3 == 0) {
-      buffer.write('.');
-    }
-    buffer.write(raw[i]);
-  }
-  final prefix = rounded < 0 ? '-' : '';
-  return '$prefix${buffer.toString()} ml';
-}
+String formatStatsMl(num value) => '${formatThousands(value.round())} ml';
 
 /// Formats volume in ml (< 1000) or Vietnamese litres with comma decimal.
 String formatStatsVolume(double volumeMl) {
@@ -32,7 +21,15 @@ String formatStatsVolume(double volumeMl) {
   return '$litres lít';
 }
 
-/// Interactive daily hydration bar chart with goal line, day labels, tap
+/// Height of the area the bars and the goal line are both measured in. A bar
+/// and the line at the same amount must end at the same height, so neither may
+/// use any other scale.
+const double _plotHeight = 120;
+
+/// Space under the plot for the day label.
+const double _labelBandHeight = 28;
+
+/// Interactive daily bar chart with goal line, day labels, tap
 /// inspection, screen-reader text summary, and clear distinction between
 /// "no data" and "0 ml".
 class StatsChartCard extends StatefulWidget {
@@ -84,7 +81,7 @@ class _StatsChartCardState extends State<StatsChartCard> {
     }
     final pct = point.goal > 0 ? (point.value / point.goal * 100).round() : 0;
     if (point.goal > 0) {
-      final valNum = formatStatsMl(point.value).replaceAll(' ml', '');
+      final valNum = formatThousands(point.value.round());
       return '$dayTitle: $valNum / ${formatStatsMl(point.goal)} ($pct%)';
     }
     return '$dayTitle: ${formatStatsMl(point.value)} ($pct%)';
@@ -243,43 +240,12 @@ class _StatsChartCardState extends State<StatsChartCard> {
     required double maxAxisMl,
     required bool reduceMotion,
   }) {
-    const double chartHeight = 148;
-    final double goalRatio =
-        goalMl > 0 ? (goalMl / maxAxisMl).clamp(0.05, 0.95) : 0.0;
-
-    return Column(
-      children: [
-        SizedBox(
-          height: chartHeight,
-          child: Stack(
-            children: [
-              if (goalMl > 0)
-                Positioned.fill(
-                  child: CustomPaint(
-                    painter: _GoalLinePainter(goalRatio: goalRatio),
-                  ),
-                ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: List.generate(points.length, (i) {
-                  return Expanded(
-                    child: _DayBarColumn(
-                      point: points[i],
-                      label: _dayColumnLabel(points[i], StatsPeriod.week),
-                      maxAxisMl: maxAxisMl,
-                      chartHeight: chartHeight,
-                      selected: _selectedIndex == i,
-                      reduceMotion: reduceMotion,
-                      semanticLabel: _daySemanticLabel(points[i]),
-                      onTap: () => setState(() => _selectedIndex = i),
-                    ),
-                  );
-                }),
-              ),
-            ],
-          ),
-        ),
-      ],
+    return _buildPlot(
+      points: points,
+      period: StatsPeriod.week,
+      goalMl: goalMl,
+      maxAxisMl: maxAxisMl,
+      reduceMotion: reduceMotion,
     );
   }
 
@@ -289,12 +255,8 @@ class _StatsChartCardState extends State<StatsChartCard> {
     required double maxAxisMl,
     required bool reduceMotion,
   }) {
-    const double chartHeight = 148;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final double columnWidth = 34 * textScale.clamp(1.0, 1.4);
-    final double totalWidth = math.max(points.length * columnWidth, 260);
-    final double goalRatio =
-        goalMl > 0 ? (goalMl / maxAxisMl).clamp(0.05, 0.95) : 0.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -302,45 +264,68 @@ class _StatsChartCardState extends State<StatsChartCard> {
         SingleChildScrollView(
           key: const Key('stats_month_chart_scroll'),
           scrollDirection: Axis.horizontal,
+          // Opens at the newest day; older days are to the left.
+          reverse: true,
           child: SizedBox(
-            width: totalWidth,
-            height: chartHeight,
-            child: Stack(
-              children: [
-                if (goalMl > 0)
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: _GoalLinePainter(goalRatio: goalRatio),
-                    ),
-                  ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: List.generate(points.length, (i) {
-                    return SizedBox(
-                      width: columnWidth,
-                      child: _DayBarColumn(
-                        point: points[i],
-                        label: _dayColumnLabel(points[i], StatsPeriod.month),
-                        maxAxisMl: maxAxisMl,
-                        chartHeight: chartHeight,
-                        selected: _selectedIndex == i,
-                        reduceMotion: reduceMotion,
-                        semanticLabel: _daySemanticLabel(points[i]),
-                        onTap: () => setState(() => _selectedIndex = i),
-                      ),
-                    );
-                  }),
-                ),
-              ],
+            width: math.max(points.length * columnWidth, 260),
+            child: _buildPlot(
+              points: points,
+              period: StatsPeriod.month,
+              goalMl: goalMl,
+              maxAxisMl: maxAxisMl,
+              reduceMotion: reduceMotion,
             ),
           ),
         ),
         const SizedBox(height: AppSpacing.xs),
         const Text(
-          'Vuốt ngang để xem đủ 30 ngày.',
+          'Vuốt sang phải để xem các ngày trước.',
           style: AppTextStyles.labelMedium,
         ),
       ],
+    );
+  }
+
+  Widget _buildPlot({
+    required List<ChartDataPoint> points,
+    required StatsPeriod period,
+    required double goalMl,
+    required double maxAxisMl,
+    required bool reduceMotion,
+  }) {
+    return SizedBox(
+      height: _plotHeight + _labelBandHeight,
+      child: Stack(
+        children: [
+          Row(
+            children: [
+              for (var i = 0; i < points.length; i++)
+                Expanded(
+                  child: _DayBarColumn(
+                    point: points[i],
+                    label: _dayColumnLabel(points[i], period),
+                    maxAxisMl: maxAxisMl,
+                    selected: _selectedIndex == i,
+                    reduceMotion: reduceMotion,
+                    semanticLabel: _daySemanticLabel(points[i]),
+                    onTap: () => setState(() => _selectedIndex = i),
+                  ),
+                ),
+            ],
+          ),
+          if (goalMl > 0)
+            Positioned(
+              key: const Key('stats_goal_line'),
+              left: 0,
+              right: 0,
+              top: _plotHeight * (1 - goalMl / maxAxisMl),
+              height: 1.2,
+              child: const IgnorePointer(
+                child: CustomPaint(painter: _DashedLinePainter()),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -402,7 +387,6 @@ class _DayBarColumn extends StatelessWidget {
   final ChartDataPoint point;
   final String label;
   final double maxAxisMl;
-  final double chartHeight;
   final bool selected;
   final bool reduceMotion;
   final String semanticLabel;
@@ -412,7 +396,6 @@ class _DayBarColumn extends StatelessWidget {
     required this.point,
     required this.label,
     required this.maxAxisMl,
-    required this.chartHeight,
     required this.selected,
     required this.reduceMotion,
     required this.semanticLabel,
@@ -428,14 +411,12 @@ class _DayBarColumn extends StatelessWidget {
 
     final Duration animDuration = reduceMotion ? Duration.zero : AppMotion.fast;
 
-    Widget buildBarVisual(double availableHeight) {
-      final safePlotHeight = math.max(20.0, availableHeight - 4);
+    Widget buildBarVisual() {
       final double barHeight = !hasData
           ? 10.0
           : isZeroLogged
               ? 6.0
-              : ((point.value / maxAxisMl).clamp(0.06, 1.0) *
-                  math.max(12.0, safePlotHeight - 6));
+              : math.max(6.0, point.value / maxAxisMl * _plotHeight);
 
       if (!hasData) {
         // Hollow outlined capsule: unmistakably "no data recorded".
@@ -483,6 +464,7 @@ class _DayBarColumn extends StatelessWidget {
         );
       }
       return AnimatedContainer(
+        key: ValueKey('stats_bar_${point.date.day}'),
         duration: animDuration,
         width: 16,
         height: barHeight,
@@ -508,88 +490,69 @@ class _DayBarColumn extends StatelessWidget {
         splashFactory: NoSplash.splashFactory,
         highlightColor: AppColors.surfaceLight.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(8),
-        child: SizedBox(
-          height: chartHeight,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    return Align(
-                      alignment: Alignment.bottomCenter,
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: buildBarVisual(constraints.maxHeight),
-                      ),
-                    );
-                  },
-                ),
+        child: Column(
+          children: [
+            SizedBox(
+              height: _plotHeight,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: buildBarVisual(),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-                decoration: BoxDecoration(
-                  color: selected ? AppColors.surfaceLight : Colors.transparent,
-                  borderRadius: AppRadius.pill,
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: AppTextStyles.labelMedium.copyWith(
-                      color: selected
-                          ? AppColors.textPrimary
-                          : AppColors.textSecondary,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                      fontFeatures: AppTextStyles.tabularFigures,
-                    ),
+            ),
+            Container(
+              height: _labelBandHeight - 4,
+              margin: const EdgeInsets.only(top: 4),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+              decoration: BoxDecoration(
+                color: selected ? AppColors.surfaceLight : Colors.transparent,
+                borderRadius: AppRadius.pill,
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: AppTextStyles.labelMedium.copyWith(
+                    color: selected
+                        ? AppColors.textPrimary
+                        : AppColors.textSecondary,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    fontFeatures: AppTextStyles.tabularFigures,
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _GoalLinePainter extends CustomPainter {
-  final double goalRatio;
-
-  const _GoalLinePainter({required this.goalRatio});
+class _DashedLinePainter extends CustomPainter {
+  const _DashedLinePainter();
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Match the plot area above the 32 dp day-label band.
-    const double labelAreaHeight = 32;
-    final double plotHeight = size.height - labelAreaHeight - 4;
-    if (plotHeight <= 0) return;
-
-    final double y = plotHeight * (1 - goalRatio);
     final paint = Paint()
       ..color = AppColors.cyanLight.withValues(alpha: 0.65)
-      ..strokeWidth = 1.2
-      ..style = PaintingStyle.stroke;
+      ..strokeWidth = size.height;
 
     const double dash = 5;
     const double gap = 4;
-    double x = 0;
-    while (x < size.width) {
+    for (double x = 0; x < size.width; x += dash + gap) {
       canvas.drawLine(
-        Offset(x, y),
-        Offset(math.min(x + dash, size.width), y),
+        Offset(x, size.height / 2),
+        Offset(math.min(x + dash, size.width), size.height / 2),
         paint,
       );
-      x += dash + gap;
     }
   }
 
   @override
-  bool shouldRepaint(covariant _GoalLinePainter oldDelegate) =>
-      oldDelegate.goalRatio != goalRatio;
+  bool shouldRepaint(covariant _DashedLinePainter oldDelegate) => false;
 }
 
 class _LegendItem extends StatelessWidget {

@@ -60,6 +60,7 @@ class FriendsListSection extends StatelessWidget {
         AppSectionHeader(
           title: 'Bạn bè (${friendsState.friends.length})',
           trailing: AppButton.text(
+            flush: true,
             label: 'Sắp xếp: ${currentSort.label}',
             icon: Icons.swap_vert_rounded,
             onPressed: () => _showSortSheet(context),

@@ -1,6 +1,7 @@
 import 'package:aquatrack_app/core/di/app_providers.dart';
 import 'package:aquatrack_app/core/network/api_client.dart';
 import 'package:aquatrack_app/core/theme/app_theme.dart';
+import 'package:aquatrack_app/features/level/providers/level_provider.dart';
 import 'package:aquatrack_app/features/profile/profile_screen_redesign.dart';
 import 'package:aquatrack_app/features/profile/providers/profile_provider.dart';
 import 'package:aquatrack_app/features/reminders/data/reminder_slot.dart';
@@ -123,6 +124,16 @@ class _StubReminderNotifier extends ReminderNotifier {
   }
 }
 
+/// [level] null stands for a level that could not be loaded.
+class _StubLevelNotifier extends LevelNotifier {
+  final LevelState? level;
+  _StubLevelNotifier(this.level);
+
+  @override
+  Future<LevelState> build() async =>
+      level ?? (throw Exception('level unavailable'));
+}
+
 ProfileState buildLoadedProfileState({
   String fullName = 'Nguyễn Minh',
   int dailyGoalMl = 2350,
@@ -135,8 +146,6 @@ ProfileState buildLoadedProfileState({
     selectedAvatar: 'giot_nuoc',
     dailyGoalMl: dailyGoalMl,
     currentLevel: 7,
-    totalXP: 1420,
-    maxXP: 4000,
     currentStreak: 12,
     longestStreak: 21,
     createdAt: '2026-01-15T08:00:00Z',
@@ -185,11 +194,17 @@ ReminderState buildSampleReminderState({
 Widget _buildProfileHarness({
   required ProfileNotifier profileNotifier,
   ReminderNotifier? reminderNotifier,
+  LevelState? level = const LevelState(
+    currentLevel: 7,
+    currentXP: 420,
+    nextLevelXP: 1150,
+  ),
   double textScale = 1.0,
   bool disableAnimations = true,
 }) {
   return ProviderScope(
     overrides: [
+      levelNotifierProvider.overrideWith(() => _StubLevelNotifier(level)),
       profileNotifierProvider.overrideWith(() => profileNotifier),
       reminderProvider.overrideWith(
         () =>
@@ -256,6 +271,15 @@ void main() {
       ProviderScope(
         overrides: [
           apiClientProvider.overrideWithValue(api),
+          levelNotifierProvider.overrideWith(
+            () => _StubLevelNotifier(
+              const LevelState(
+                currentLevel: 7,
+                currentXP: 420,
+                nextLevelXP: 1150,
+              ),
+            ),
+          ),
           reminderProvider.overrideWith(
             () => _StubReminderNotifier(buildSampleReminderState()),
           ),
@@ -288,6 +312,30 @@ void main() {
     await tester.tap(find.text('Xem cách tính'));
     await tester.pumpAndSettle();
     expect(find.textContaining('ml'), findsWidgets);
+  });
+
+  testWidgets('XP is the server\'s progress inside the level, or left out',
+      (tester) async {
+    await tester.pumpWidget(
+      _buildProfileHarness(
+        profileNotifier: _StubProfileNotifier(buildLoadedProfileState()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('420 / 1.150 XP'), findsOneWidget);
+    expect(find.text('Chiến binh nước'), findsNothing);
+    expect(find.text('Người uống đều'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(
+      _buildProfileHarness(
+        profileNotifier: _StubProfileNotifier(buildLoadedProfileState()),
+        level: null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Cấp 7, Người uống đều'), findsOneWidget);
+    expect(find.textContaining(' XP'), findsNothing);
   });
 
   testWidgets(

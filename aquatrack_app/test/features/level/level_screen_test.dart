@@ -192,14 +192,6 @@ LevelState buildSampleLevelState() {
     currentLevel: 7,
     currentXP: 420,
     nextLevelXP: 1050,
-    achievements: [],
-    avatars: [],
-    selectedAvatarId: 'giot_nuoc',
-    isLevelingUp: false,
-    totalLogsCount: 40,
-    currentStreak: 7,
-    totalVolume: 52000,
-    daysWithGoal: 12,
   );
 }
 
@@ -283,8 +275,8 @@ void main() {
     expect(find.text('Cấp độ'), findsOneWidget);
     expect(find.text('Còn 630 XP để lên cấp 8.'), findsOneWidget);
     expect(find.text('Nhận 70 xu khi lên cấp 8'), findsOneWidget);
-    expect(find.text('Hình hài Dòng Chảy'), findsOneWidget);
-    expect(find.text('Mở khóa khi đạt cấp 10.'), findsOneWidget);
+    expect(find.text('Ảnh đại diện Dòng Chảy'), findsOneWidget);
+    expect(find.text('Mở khóa miễn phí khi đạt cấp 10.'), findsOneWidget);
     // No fake theme card or English labels
     expect(find.textContaining('THEME'), findsNothing);
     expect(find.textContaining('Streak'), findsNothing);
@@ -450,7 +442,7 @@ void main() {
           currentXp: 120,
           xpForNextLevel: 1200,
           coinsAwarded: 70,
-          rankName: 'Người uống nước đều đặn',
+          rankName: 'Người uống đều',
           onDone: () => closed = true,
         ),
       ),

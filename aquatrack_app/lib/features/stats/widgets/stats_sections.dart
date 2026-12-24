@@ -23,8 +23,7 @@ class StatsSummaryMetrics extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final periodText =
-        data.period == StatsPeriod.week ? 'Tổng tuần này' : 'Tổng tháng này';
+    final periodText = 'Tổng ${data.period.days} ngày qua';
 
     return LayoutBuilder(
       builder: (context, constraints) {

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/number_format.dart';
 import '../../../shared/widgets/ui/ui.dart';
 
 // Named illustration palette for the wooden reward chest artwork.
@@ -346,10 +347,7 @@ class _ChestRewardDialogState extends State<_ChestRewardDialog>
   }
 
   Widget _buildRewardCard(int coinValue, bool finished) {
-    final formatted = coinValue.toString().replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (m) => '${m[1]}.',
-        );
+    final formatted = formatThousands(coinValue);
 
     return AppSurface(
       padding: const EdgeInsets.all(AppSpacing.lg),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/utils/level_name.dart';
+import '../../../core/utils/number_format.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -12,35 +14,11 @@ import '../../avatars/data/avatar_catalog.dart';
 import '../../avatars/widgets/aqua_avatar.dart' show AvatarBubble;
 import '../providers/level_data_provider.dart';
 
-/// Plain Vietnamese rank name for a given level (no English words).
-String plainRankNameForLevel(int level) {
-  if (level >= 50) return 'Thần nước';
-  if (level >= 40) return 'Chuyên gia giữ nước';
-  if (level >= 30) return 'Bậc thầy nước';
-  if (level >= 20) return 'Cao thủ giữ nước';
-  if (level >= 10) return 'Chiến binh nước';
-  if (level >= 5) return 'Người uống nước đều đặn';
-  return 'Tân binh';
-}
-
 /// Real coin reward earned when reaching [nextLevel], matching backend
 /// `level_up_coins` in `app/core/leveling.py` (ADR 0008): `(N - 1) * 10`.
 int coinsForReachingLevel(int nextLevel) {
   if (nextLevel <= 1) return 0;
   return (nextLevel - 1) * 10;
-}
-
-/// Formats integer XP/counts with Vietnamese dot thousands separators.
-String formatLevelNumber(int value) {
-  final raw = value.abs().toString();
-  final buffer = StringBuffer();
-  for (int i = 0; i < raw.length; i++) {
-    if (i > 0 && (raw.length - i) % 3 == 0) {
-      buffer.write('.');
-    }
-    buffer.write(raw[i]);
-  }
-  return value < 0 ? '-${buffer.toString()}' : buffer.toString();
 }
 
 /// Primary level progress surface containing the screen's single [AppLevelBar].
@@ -59,7 +37,7 @@ class LevelProgressCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final remaining = (nextLevelXp - currentXp).clamp(0, nextLevelXp);
-    final rankName = plainRankNameForLevel(currentLevel);
+    final rankName = levelNameFor(currentLevel);
 
     return AppSurface(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -73,7 +51,7 @@ class LevelProgressCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Còn ${formatLevelNumber(remaining)} XP để lên cấp ${currentLevel + 1}.',
+            'Còn ${formatThousands(remaining)} XP để lên cấp ${currentLevel + 1}.',
             style: AppTextStyles.bodyMedium.copyWith(
               color: AppColors.textSecondary,
               fontFeatures: AppTextStyles.tabularFigures,
@@ -130,6 +108,7 @@ class NextLevelRewardCard extends StatelessWidget {
         AppSectionHeader(
           title: 'Phần thưởng tiếp theo',
           trailing: AppButton.text(
+            flush: true,
             label: 'Bộ sưu tập',
             onPressed: onOpenCollection,
           ),
@@ -162,7 +141,7 @@ class NextLevelRewardCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Nhận ${formatLevelNumber(nextCoins)} xu khi lên cấp $nextLevel',
+                          'Nhận ${formatThousands(nextCoins)} xu khi lên cấp $nextLevel',
                           style: AppTextStyles.titleMedium.copyWith(
                             fontFeatures: AppTextStyles.tabularFigures,
                           ),
@@ -194,13 +173,13 @@ class NextLevelRewardCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Hình hài ${nextAvatar.name}',
+                            'Ảnh đại diện ${nextAvatar.name}',
                             style: AppTextStyles.titleMedium,
                             softWrap: true,
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Mở khóa khi đạt cấp ${nextAvatar.unlock.levelReq}.',
+                            'Mở khóa miễn phí khi đạt cấp ${nextAvatar.unlock.levelReq}.',
                             style: AppTextStyles.bodyMedium,
                             softWrap: true,
                           ),
@@ -242,7 +221,7 @@ class LevelAchievementsSection extends StatelessWidget {
     'frequency': 'Tần suất',
     'daily_goal': 'Mục tiêu ngày',
     'quest': 'Nhiệm vụ',
-    'coach': 'Trợ lý nước',
+    'coach': 'Coach',
     'scan': 'Quét đồ uống',
     'social': 'Bạn bè',
   };
@@ -467,7 +446,7 @@ class _AchievementCard extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'Tiến độ ${formatLevelNumber(achievement.progress)} / ${formatLevelNumber(achievement.target)}, thưởng ${formatLevelNumber(achievement.rewardXp)} XP',
+              'Tiến độ ${formatThousands(achievement.progress)} / ${formatThousands(achievement.target)}, thưởng ${formatThousands(achievement.rewardXp)} XP',
               style: AppTextStyles.labelMedium.copyWith(
                 fontFeatures: AppTextStyles.tabularFigures,
               ),
@@ -475,14 +454,14 @@ class _AchievementCard extends StatelessWidget {
             ),
           ] else if (isClaimable) ...[
             AppButton.primary(
-              label: 'Nhận ${formatLevelNumber(achievement.rewardXp)} XP',
+              label: 'Nhận ${formatThousands(achievement.rewardXp)} XP',
               isLoading: claiming,
               expand: true,
               onPressed: claiming ? null : onClaim,
             ),
           ] else ...[
             Text(
-              'Đã nhận ${formatLevelNumber(achievement.rewardXp)} XP',
+              'Đã nhận ${formatThousands(achievement.rewardXp)} XP',
               style: AppTextStyles.labelLarge.copyWith(
                 color: AppColors.purpleLight,
                 fontFeatures: AppTextStyles.tabularFigures,

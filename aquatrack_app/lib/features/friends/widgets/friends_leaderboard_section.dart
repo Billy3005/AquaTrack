@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/number_format.dart';
 import '../../../shared/widgets/ui/ui.dart';
 import '../../avatars/data/avatar_catalog.dart';
 import '../../avatars/widgets/aqua_avatar.dart';
@@ -15,14 +16,6 @@ AquaAvatarSpec resolveFriendAvatarSpec(String? avatarUrl) {
       ? avatarUrl.substring(prefix.length)
       : null;
   return avatarSpecOrDefault(id);
-}
-
-/// Formats an integer with Vietnamese dot thousand separators (e.g. `12.500`).
-String formatFriendsNumber(int value) {
-  return value.toString().replaceAllMapped(
-        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-        (m) => '${m[1]}.',
-      );
 }
 
 /// Weekly leaderboard section where the current user's own row is always
@@ -173,7 +166,7 @@ class _FriendsLeaderboardSectionState extends State<FriendsLeaderboardSection> {
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Text(
-                    '${formatFriendsNumber(top[i].interactionCount)} lượt',
+                    '${formatThousands(top[i].interactionCount)} lượt',
                     style: AppTextStyles.labelLarge.copyWith(
                       color: AppColors.cyanLight,
                       fontFeatures: AppTextStyles.tabularFigures,
@@ -210,7 +203,7 @@ class _WeeklyRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pct = entry.hydrationPercentage.round();
-    final volumeText = '${formatFriendsNumber(entry.totalVolumeMl)} ml';
+    final volumeText = '${formatThousands(entry.totalVolumeMl)} ml';
     final detailText = entry.dailyGoalAchieved > 0
         ? '$volumeText, đạt mục tiêu ${entry.dailyGoalAchieved} ngày'
         : volumeText;

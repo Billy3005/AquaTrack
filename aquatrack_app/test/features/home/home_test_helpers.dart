@@ -70,14 +70,6 @@ class StubLevelNotifier extends LevelNotifier {
   Future<LevelState> build() async => initialState;
 
   @override
-  Future<void> updateStats({
-    int? additionalLogs,
-    int? additionalVolume,
-    int? newStreak,
-    bool? achievedGoalToday,
-  }) async {}
-
-  @override
   Future<void> syncFromServer({
     required int currentLevel,
     required int currentXp,
@@ -223,20 +215,11 @@ LevelState buildLevelState({
   int level = 7,
   int xp = 320,
   int nextXp = 500,
-  int streak = 12,
 }) {
   return LevelState(
     currentLevel: level,
     currentXP: xp,
     nextLevelXP: nextXp,
-    achievements: const [],
-    avatars: const [],
-    selectedAvatarId: 'water_drop',
-    isLevelingUp: false,
-    totalLogsCount: 25,
-    currentStreak: streak,
-    totalVolume: 25000,
-    daysWithGoal: 12,
   );
 }
 

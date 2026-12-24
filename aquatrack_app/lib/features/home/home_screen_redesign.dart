@@ -11,6 +11,7 @@ import '../../core/storage/intake_outbox.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/level_name.dart';
 import '../../shared/models/daily_summary.dart';
 import '../../shared/widgets/ui/ui.dart';
 import '../level/providers/level_provider.dart';
@@ -212,13 +213,11 @@ class _HomeScreenRedesignState extends ConsumerState<HomeScreenRedesign>
         : summary.dailyGoalMl;
     final rawPercent = goalMl > 0 ? (currentMl / goalMl) * 100.0 : 0.0;
 
-    final streak = userStats?.currentStreak ??
-        levelState?.currentStreak ??
-        summary.streakDays;
+    final streak = userStats?.currentStreak ?? summary.streakDays;
     final level = levelState?.currentLevel ??
         userStats?.currentLevel ??
         summary.currentLevel;
-    final rankName = userStats?.levelName ?? HomeFormatters.levelName(level);
+    final rankName = levelNameFor(level);
 
     final isHot = weatherTempC != null && weatherTempC >= _hotThresholdC;
     final isNight = now.hour >= 22 || now.hour < 6;

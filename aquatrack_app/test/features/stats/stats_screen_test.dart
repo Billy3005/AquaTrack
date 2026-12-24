@@ -337,7 +337,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Lead sentence from real numbers
-    expect(find.text('Đạt mục tiêu 4 trong 7 ngày.'), findsOneWidget);
+    expect(find.text('Đạt mục tiêu 4 trong 7 ngày qua.'), findsOneWidget);
     // Goal line label
     expect(find.text('Mục tiêu 2.350 ml'), findsOneWidget);
     // Vietnamese labels, never English "streak" or "AI"
@@ -501,7 +501,89 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Đạt mục tiêu 4 trong 7 ngày.'), findsOneWidget);
+    expect(find.text('Đạt mục tiêu 4 trong 7 ngày qua.'), findsOneWidget);
+  });
+
+  testWidgets('a bar passes the goal line only when the goal was reached',
+      (tester) async {
+    Map<String, dynamic> day(int d, int ml) => {
+          'date': '2026-06-${d.toString().padLeft(2, '0')}',
+          'total_effective_ml': ml,
+          'daily_goal_ml': 2350,
+          'progress_percentage': ml / 23.5,
+          'goal_achieved': ml >= 2350,
+          'log_count': 4,
+        };
+    // Just over, just under, exactly on, and one big day that sets the scale.
+    final goals = GoalProgressResponse.fromJson(
+      buildRealGoalProgressJson(
+        dailyOverride: [day(1, 2400), day(2, 2300), day(3, 2350), day(4, 3600)],
+      ),
+    );
+    final data = buildStatsData(
+      goals: goals,
+      currentStreak: 1,
+      period: StatsPeriod.week,
+    );
+
+    for (final scale in [1.0, 2.0]) {
+      await tester.pumpWidget(
+        _wrapScreen(
+          textScale: scale,
+          overrides: [
+            statsNotifierProvider
+                .overrideWith(() => _StaticStatsNotifier(AsyncData(data))),
+            profileNotifierProvider.overrideWith(
+              () => _StaticProfileNotifier(loadedProfile),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      double topOf(int d) =>
+          tester.getRect(find.byKey(ValueKey('stats_bar_$d'))).top;
+      final line = tester.getRect(find.byKey(const Key('stats_goal_line'))).top;
+
+      expect(topOf(1), lessThan(line), reason: '102% at text scale $scale');
+      expect(topOf(2), greaterThan(line), reason: '98% at text scale $scale');
+      expect(topOf(3), closeTo(line, 0.5), reason: '100% at scale $scale');
+      expect(topOf(4), lessThan(topOf(1)));
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
+  testWidgets('the 30-day chart opens at the newest day', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _wrapScreen(
+        overrides: [
+          statsNotifierProvider.overrideWith(
+            () => _StaticStatsNotifier(
+              AsyncData(buildSampleStatsData(period: StatsPeriod.month)),
+            ),
+          ),
+          profileNotifierProvider.overrideWith(
+            () => _StaticProfileNotifier(loadedProfile),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final chart = tester.getRect(
+      find.byKey(const Key('stats_month_chart_scroll')),
+    );
+    expect(
+      chart.contains(tester.getCenter(find.text('30'))),
+      isTrue,
+      reason: 'the last day must be visible without scrolling',
+    );
+    expect(chart.contains(tester.getCenter(find.text('2'))), isFalse);
+    expect(find.text('Tổng 30 ngày qua'), findsOneWidget);
   });
 
   testWidgets('empty state shows clear Vietnamese message', (tester) async {

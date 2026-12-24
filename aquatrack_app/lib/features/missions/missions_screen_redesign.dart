@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/number_format.dart';
 import '../../shared/widgets/coin_badge.dart';
 import '../../shared/widgets/ui/ui.dart';
 import 'models/quest.dart';
@@ -77,10 +78,10 @@ class _MissionsScreenRedesignState
 
     final rewardParts = <String>[];
     if (result.rewardCoin > 0) {
-      rewardParts.add('${formatMissionNumber(result.rewardCoin)} xu');
+      rewardParts.add('${formatThousands(result.rewardCoin)} xu');
     }
     if (result.rewardXp > 0) {
-      rewardParts.add('${formatMissionNumber(result.rewardXp)} XP');
+      rewardParts.add('${formatThousands(result.rewardXp)} XP');
     }
     final summary = rewardParts.isEmpty
         ? 'Đã nhận thưởng.'
@@ -201,7 +202,7 @@ class _MissionsScreenRedesignState
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        '${formatMissionNumber(data.currentStreak)} ngày',
+                        '${formatThousands(data.currentStreak)} ngày',
                         style: AppTextStyles.labelSmall.copyWith(
                           color: AppColors.textPrimary,
                           fontWeight: FontWeight.w600,

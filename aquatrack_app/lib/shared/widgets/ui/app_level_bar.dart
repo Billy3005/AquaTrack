@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/number_format.dart';
 
 /// Quiet horizontal waterline progress indicator.
 ///
@@ -84,7 +85,7 @@ class _AppLevelBarState extends State<AppLevelBar> {
     final leftLabel = isGeneric ? widget.label! : 'Cấp ${widget.level}';
     final rightLabel = isGeneric
         ? widget.progressText!
-        : '${widget.currentXp} / ${widget.nextLevelXp} XP';
+        : '${formatThousands(widget.currentXp)} / ${formatThousands(widget.nextLevelXp)} XP';
 
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,

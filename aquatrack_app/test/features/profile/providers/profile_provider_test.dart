@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
@@ -7,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:aquatrack_app/core/di/app_providers.dart';
 import 'package:aquatrack_app/core/network/api_client.dart';
 import 'package:aquatrack_app/features/profile/providers/profile_provider.dart';
+import 'package:aquatrack_app/shared/storage/hive_storage_service.dart';
 
 class _FakeApi implements ApiClient {
   final List<Object?> sent = [];
@@ -87,6 +89,12 @@ void main() {
     tempDir = await Directory.systemTemp.createTemp('aquatrack_profile_test');
     Hive.init(tempDir.path);
     await Hive.openBox('auth_storage');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) async => tempDir.path,
+    );
+    await HiveStorageService.initialize();
     SharedPreferences.setMockInitialValues({});
   });
 
@@ -103,6 +111,11 @@ void main() {
       );
       addTearDown(container.dispose);
 
+      // A screen is watching, as in the app; otherwise the provider is dropped
+      // between the request and its answer.
+      final sub = container.listen(profileNotifierProvider, (_, __) {});
+      addTearDown(sub.close);
+
       // Before the backend responds, no fake default goal (2000 ml) is shown.
       final initial = container.read(profileNotifierProvider);
       expect(initial.isLoaded, isFalse);
@@ -116,6 +129,29 @@ void main() {
       expect(profile.userName, 'minh_nguyen');
       expect(profile.displayName, 'Nguyễn Minh');
       expect(profile.dailyGoalMl, 2350);
+    });
+
+    test('offline with only the small copy: name known, retry offered',
+        () async {
+      await HiveStorageService.instance.saveSetting('user_profile', {
+        'userName': 'minh_nguyen',
+        'selectedAvatar': 'lam_ha',
+        'dailyGoalMl': 2350,
+      });
+      final container = ProviderContainer(
+        overrides: [apiClientProvider.overrideWithValue(_FakeApi())],
+      );
+      addTearDown(container.dispose);
+      final sub = container.listen(profileNotifierProvider, (_, __) {});
+      addTearDown(sub.close);
+
+      await container.read(profileNotifierProvider.notifier).refreshProfile();
+      final profile = container.read(profileNotifierProvider);
+
+      expect(profile.userName, 'minh_nguyen');
+      expect(profile.isLoaded, isFalse);
+      // Without this the screens would show a skeleton for ever.
+      expect(profile.loadFailed, isTrue);
     });
 
     test('updateDailyGoal method removed - daily goal is computed only', () {

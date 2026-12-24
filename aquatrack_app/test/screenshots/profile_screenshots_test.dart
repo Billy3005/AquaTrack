@@ -2,6 +2,7 @@
 library;
 
 import 'package:aquatrack_app/core/theme/app_theme.dart';
+import 'package:aquatrack_app/features/level/providers/level_provider.dart';
 import 'package:aquatrack_app/features/profile/profile_screen_redesign.dart';
 import 'package:aquatrack_app/features/profile/providers/profile_provider.dart';
 import 'package:aquatrack_app/features/reminders/providers/reminder_provider.dart';
@@ -11,6 +12,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../features/profile/profile_screen_test.dart';
 import 'screenshot_helpers.dart';
+
+class _ScreenshotLevelNotifier extends LevelNotifier {
+  @override
+  Future<LevelState> build() async => const LevelState(
+        currentLevel: 7,
+        currentXP: 420,
+        nextLevelXP: 1150,
+      );
+}
 
 class _ScreenshotProfileNotifier extends ProfileNotifier {
   final ProfileState initial;
@@ -38,6 +48,7 @@ Widget _wrap({
 }) {
   return ProviderScope(
     overrides: [
+      levelNotifierProvider.overrideWith(_ScreenshotLevelNotifier.new),
       profileNotifierProvider.overrideWith(
         () => _ScreenshotProfileNotifier(profile),
       ),

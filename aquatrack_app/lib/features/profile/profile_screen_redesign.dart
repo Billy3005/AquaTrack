@@ -8,6 +8,8 @@ import '../../core/repositories/user_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/level_name.dart';
+import '../../core/utils/number_format.dart';
 import '../../shared/utils/friendly_error.dart';
 import '../../shared/widgets/coin_badge.dart';
 import '../../shared/widgets/ui/ui.dart';
@@ -15,20 +17,13 @@ import '../avatars/avatar_collection_screen.dart';
 import '../avatars/data/avatar_catalog.dart';
 import '../avatars/widgets/aqua_avatar.dart';
 import '../home/widgets/water_formula_info_sheet.dart';
+import '../level/providers/level_provider.dart';
 import '../reminders/data/reminder_slot.dart';
 import '../reminders/providers/reminder_provider.dart';
 import '../reminders/widgets/reminder_sheets.dart';
 import 'edit_body_info_screen.dart';
 import 'providers/profile_provider.dart';
 import 'widgets/delete_account_dialog.dart';
-
-/// Formats an integer with Vietnamese dot thousand separators (e.g. `2.350`).
-String formatProfileNumber(int value) {
-  return value.toString().replaceAllMapped(
-        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-        (m) => '${m[1]}.',
-      );
-}
 
 /// Profile screen answering "is my information right, and how do I change a
 /// setting?" in the "Mực nước" design language.
@@ -228,8 +223,10 @@ class _ProfileScreenRedesignState extends ConsumerState<ProfileScreenRedesign> {
     return RefreshIndicator(
       color: AppColors.cyan,
       backgroundColor: AppColors.surface,
-      onRefresh: () =>
-          ref.read(profileNotifierProvider.notifier).refreshProfile(),
+      onRefresh: () => Future.wait([
+        ref.read(profileNotifierProvider.notifier).refreshProfile(),
+        ref.read(levelNotifierProvider.notifier).reloadFromApi(),
+      ]),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,
@@ -318,13 +315,27 @@ class _ProfileScreenRedesignState extends ConsumerState<ProfileScreenRedesign> {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          AppLevelBar(
-            level: profile.currentLevel,
-            currentXp: profile.totalXP,
-            nextLevelXp: profile.maxXP,
-          ),
+          _buildLevel(profile),
         ],
       ),
+    );
+  }
+
+  /// XP comes from the server's own curve, the same numbers Home and Level
+  /// show. Until they are known only the level is stated.
+  Widget _buildLevel(ProfileState profile) {
+    final level = ref.watch(levelNotifierProvider);
+    if (level case AsyncData(:final value)) {
+      return AppLevelBar(
+        level: value.currentLevel,
+        rankName: levelNameFor(value.currentLevel),
+        currentXp: value.currentXP,
+        nextLevelXp: value.nextLevelXP,
+      );
+    }
+    return Text(
+      'Cấp ${profile.currentLevel}, ${levelNameFor(profile.currentLevel)}',
+      style: AppTextStyles.labelLarge.copyWith(color: AppColors.xpPurpleLight),
     );
   }
 
@@ -345,7 +356,7 @@ class _ProfileScreenRedesignState extends ConsumerState<ProfileScreenRedesign> {
                 runSpacing: 2,
                 children: [
                   Text(
-                    formatProfileNumber(profile.dailyGoalMl),
+                    formatThousands(profile.dailyGoalMl),
                     style: AppTextStyles.displaySmall.copyWith(
                       color: AppColors.cyanLight,
                       fontFeatures: AppTextStyles.tabularFigures,
@@ -394,6 +405,7 @@ class _ProfileScreenRedesignState extends ConsumerState<ProfileScreenRedesign> {
         AppSectionHeader(
           title: 'Thông tin cơ thể',
           trailing: AppButton.text(
+            flush: true,
             label: 'Chỉnh sửa',
             icon: Icons.edit_outlined,
             onPressed: _navigateToEditBodyInfo,

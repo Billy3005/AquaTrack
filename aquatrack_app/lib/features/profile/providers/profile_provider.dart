@@ -1,10 +1,10 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../../../shared/storage/hive_storage_service.dart';
-import '../../../core/services/auth_service.dart';
 import '../../../core/di/app_providers.dart';
 import '../../../core/models/user.dart';
 import '../../../core/providers/user_stats_provider.dart';
+import '../../../core/services/auth_service.dart';
+import '../../../shared/storage/hive_storage_service.dart';
 
 part 'profile_provider.g.dart';
 
@@ -22,10 +22,8 @@ class ProfileState {
   final String selectedTheme;
   final bool soundEnabled;
   final String language;
-  // Level & XP system
+  // XP inside the level lives in levelNotifierProvider.
   final int currentLevel;
-  final int totalXP;
-  final int maxXP; // Computed based on level
   final int currentStreak;
   final int longestStreak;
   // Statistics
@@ -46,7 +44,8 @@ class ProfileState {
   // True once the real account data has arrived; false while the values are
   // placeholders or the reduced offline copy, which must not be saved back.
   final bool isLoaded;
-  // True when both backend and local cache failed to supply account data.
+  // True when neither the backend nor the cached account answered, even if the
+  // small offline copy could still fill in the name and avatar.
   final bool loadFailed;
   // Computed properties
   final int coins; // Real spendable coin balance from backend
@@ -65,8 +64,6 @@ class ProfileState {
     this.language = 'vi',
     // Level system defaults
     this.currentLevel = 1,
-    this.totalXP = 0,
-    this.maxXP = 2000,
     this.currentStreak = 0,
     this.longestStreak = 0,
     // Statistics defaults
@@ -101,8 +98,6 @@ class ProfileState {
     bool? soundEnabled,
     String? language,
     int? currentLevel,
-    int? totalXP,
-    int? maxXP,
     int? currentStreak,
     int? longestStreak,
     int? totalLogsCount,
@@ -134,8 +129,6 @@ class ProfileState {
       soundEnabled: soundEnabled ?? this.soundEnabled,
       language: language ?? this.language,
       currentLevel: currentLevel ?? this.currentLevel,
-      totalXP: totalXP ?? this.totalXP,
-      maxXP: maxXP ?? this.maxXP,
       currentStreak: currentStreak ?? this.currentStreak,
       longestStreak: longestStreak ?? this.longestStreak,
       totalLogsCount: totalLogsCount ?? this.totalLogsCount,
@@ -166,13 +159,6 @@ class ProfileState {
     return fn.isNotEmpty ? fn : userName;
   }
 
-  /// Format total volume as liters (e.g., "284L")
-  String get totalVolumeLiters {
-    if (totalVolumeMl == 0) return '0L';
-    final liters = totalVolumeMl / 1000;
-    return '${liters.toStringAsFixed(0)}L';
-  }
-
   /// Calculate days since joined
   int get daysSinceJoined {
     if (createdAt.isEmpty) return 0;
@@ -184,23 +170,6 @@ class ProfileState {
     } catch (e) {
       return 0;
     }
-  }
-
-  /// Format level display (e.g., "LV 7")
-  String get levelDisplay => 'LV $currentLevel';
-
-  /// Format XP progress (e.g., "1240 / 2000 XP")
-  String get xpProgressDisplay => '$totalXP / $maxXP XP';
-
-  /// Calculate XP progress percentage (0-100)
-  double get xpProgress =>
-      maxXP > 0 ? (totalXP / maxXP * 100).clamp(0, 100) : 0;
-
-  /// Format coins display (e.g., "1.2K" for 1240)
-  String get coinsDisplay {
-    if (coins < 1000) return coins.toString();
-    final k = coins / 1000;
-    return '${k.toStringAsFixed(1)}K';
   }
 
   // Body information computed properties
@@ -340,8 +309,6 @@ class ProfileNotifier extends _$ProfileNotifier {
       selectedAvatar: 'giot_nuoc',
       dailyGoalMl: 0,
       currentLevel: 1,
-      totalXP: 0,
-      maxXP: 1000,
       currentStreak: 0,
       longestStreak: 0,
       totalLogsCount: 0,
@@ -397,8 +364,6 @@ class ProfileNotifier extends _$ProfileNotifier {
         try {
           final user = User.fromJson(userData);
           final level = user.level;
-          final totalXP = user.totalXp;
-          final maxXP = _calculateMaxXPForLevel(level);
 
           state = ProfileState(
             userName: user.username ?? user.email.split('@')[0],
@@ -411,8 +376,6 @@ class ProfileNotifier extends _$ProfileNotifier {
             soundEnabled: user.soundEnabled,
             language: user.languagePreference,
             currentLevel: level,
-            totalXP: totalXP,
-            maxXP: maxXP,
             currentStreak: user.currentStreak ?? 0,
             longestStreak: user.longestStreak ?? 0,
             totalLogsCount: user.totalLogsCount ?? 0,
@@ -458,8 +421,6 @@ class ProfileNotifier extends _$ProfileNotifier {
               soundEnabled: userData['sound_enabled'] as bool? ?? true,
               language: userData['language_preference']?.toString() ?? 'vi',
               currentLevel: parsedLevel,
-              totalXP: (userData['total_xp'] as num?)?.toInt() ?? 0,
-              maxXP: _calculateMaxXPForLevel(parsedLevel),
               currentStreak: (userData['current_streak'] as num?)?.toInt() ?? 0,
               longestStreak: (userData['longest_streak'] as num?)?.toInt() ?? 0,
               totalLogsCount:
@@ -513,7 +474,9 @@ class ProfileNotifier extends _$ProfileNotifier {
             soundEnabled: data['soundEnabled'] as bool? ?? true,
             language: data['language']?.toString() ?? 'vi',
             isLoaded: false,
-            loadFailed: false,
+            // Name and avatar only: screens that need the account itself must
+            // offer a retry instead of waiting for data that is not coming.
+            loadFailed: true,
           );
           return;
         }
@@ -697,11 +660,5 @@ class ProfileNotifier extends _$ProfileNotifier {
     } else {
       throw Exception('Failed to update body info: ${response.statusCode}');
     }
-  }
-
-  /// Calculate max XP required for a level (progression system)
-  int _calculateMaxXPForLevel(int level) {
-    // Progressive XP requirements: Level 1: 1000, Level 2: 1500, Level 3: 2000, etc.
-    return 1000 + ((level - 1) * 500);
   }
 }

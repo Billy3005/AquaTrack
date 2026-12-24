@@ -3,16 +3,9 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/number_format.dart';
 import '../../../shared/widgets/ui/ui.dart';
 import '../models/quest.dart';
-
-/// Formats an integer with Vietnamese dot thousand separators (e.g. `1.250`).
-String formatMissionNumber(int value) {
-  return value.toString().replaceAllMapped(
-        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-        (m) => '${m[1]}.',
-      );
-}
 
 /// Formats remaining time until [resetAt] as plain Vietnamese.
 String formatResetCountdown(DateTime resetAt, DateTime now) {
@@ -39,10 +32,10 @@ String buildClaimButtonLabel(Quest quest) {
   }
   final parts = <String>[];
   if (quest.rewardCoin > 0) {
-    parts.add('${formatMissionNumber(quest.rewardCoin)} xu');
+    parts.add('${formatThousands(quest.rewardCoin)} xu');
   }
   if (quest.rewardXp > 0) {
-    parts.add('${formatMissionNumber(quest.rewardXp)} XP');
+    parts.add('${formatThousands(quest.rewardXp)} XP');
   }
   if (parts.isEmpty) {
     return 'Nhận thưởng';
@@ -92,7 +85,7 @@ class MissionsTodaySummary extends StatelessWidget {
           (nearest.target - nearest.progress).clamp(0, nearest.target);
       final unitSuffix = nearest.unit.isNotEmpty ? ' ${nearest.unit}' : '';
       nextLine =
-          'Gần xong nhất: ${nearest.name}, còn ${formatMissionNumber(remaining)}$unitSuffix.';
+          'Gần xong nhất: ${nearest.name}, còn ${formatThousands(remaining)}$unitSuffix.';
     } else if (regularInProgress.isNotEmpty) {
       nextLine = 'Bắt đầu hôm nay với: ${regularInProgress.first.name}.';
     } else if (tracked.isNotEmpty) {
@@ -395,7 +388,7 @@ class QuestItemRow extends StatelessWidget {
         : 0.0;
     final unitSuffix = quest.unit.isNotEmpty ? ' ${quest.unit}' : '';
     final progressLabel =
-        '${formatMissionNumber(quest.progress)} / ${formatMissionNumber(quest.target)}$unitSuffix';
+        '${formatThousands(quest.progress)} / ${formatThousands(quest.target)}$unitSuffix';
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -471,7 +464,7 @@ class QuestItemRow extends StatelessWidget {
                   ),
                   if (!isReady && quest.rewardCoin > 0)
                     Text(
-                      '+${formatMissionNumber(quest.rewardCoin)} xu',
+                      '+${formatThousands(quest.rewardCoin)} xu',
                       style: AppTextStyles.labelSmall.copyWith(
                         color: isClaimed
                             ? AppColors.textSecondary
@@ -482,7 +475,7 @@ class QuestItemRow extends StatelessWidget {
                     ),
                   if (!isReady && quest.rewardXp > 0)
                     Text(
-                      '+${formatMissionNumber(quest.rewardXp)} XP',
+                      '+${formatThousands(quest.rewardXp)} XP',
                       style: AppTextStyles.labelSmall.copyWith(
                         color: isClaimed
                             ? AppColors.textSecondary

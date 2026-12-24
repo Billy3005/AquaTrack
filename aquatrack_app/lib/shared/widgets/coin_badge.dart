@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/number_format.dart';
 
 /// Shared compact coin balance pill that opens `/shop` on tap.
 ///
@@ -49,7 +50,7 @@ class _CoinBadgeState extends State<CoinBadge> {
     return Semantics(
       button: true,
       excludeSemantics: true,
-      label: '${_formatCoinFull(widget.amount)} xu, mở cửa hàng',
+      label: '${formatThousands(widget.amount)} xu, mở cửa hàng',
       child: ConstrainedBox(
         constraints: const BoxConstraints(
           minHeight: AppSpacing.minTouchTarget,
@@ -122,11 +123,15 @@ class LargeCoinBadge extends StatefulWidget {
   final VoidCallback? onTap;
   final String? subtitle;
 
+  /// Read out after the balance: where a tap leads.
+  final String actionLabel;
+
   const LargeCoinBadge({
     super.key,
     required this.amount,
     this.onTap,
     this.subtitle,
+    this.actionLabel = 'mở cửa hàng',
   });
 
   @override
@@ -138,13 +143,13 @@ class _LargeCoinBadgeState extends State<LargeCoinBadge> {
 
   @override
   Widget build(BuildContext context) {
-    final fullAmount = _formatCoinFull(widget.amount);
+    final fullAmount = formatThousands(widget.amount);
 
     return Semantics(
       button: true,
       excludeSemantics: true,
       label:
-          '${widget.subtitle ?? 'Số dư hiện có'}: $fullAmount xu, mở cửa hàng',
+          '${widget.subtitle ?? 'Số dư hiện có'}: $fullAmount xu, ${widget.actionLabel}',
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
         child: Material(
@@ -249,12 +254,5 @@ String _formatCoinCompact(int amount) {
         .replaceAll('.', ',');
     return '${text}K';
   }
-  return _formatCoinFull(amount);
-}
-
-String _formatCoinFull(int amount) {
-  return amount.toString().replaceAllMapped(
-        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-        (match) => '${match[1]}.',
-      );
+  return formatThousands(amount);
 }
