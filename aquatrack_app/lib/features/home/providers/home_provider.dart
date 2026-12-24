@@ -15,7 +15,6 @@ import '../../../core/repositories/intake_repository.dart';
 import '../../../core/storage/confirmed_summary_cache.dart';
 import '../../../core/storage/intake_outbox.dart';
 import '../../../core/storage/secure_storage.dart';
-import '../../../core/sync/stats_sync_repository.dart';
 import '../../../core/utils/home_state.dart';
 import '../../../features/auth/presentation/providers/auth_providers.dart';
 import '../../../shared/models/daily_summary.dart';
@@ -208,13 +207,6 @@ final todayIntakeLogsProvider =
   return ref.read(homeNotifierProvider.notifier).buildTodayLogEntries();
 });
 
-/// Provider for Stats Sync Repository dependency injection.
-@riverpod
-StatsSyncRepository? statsSyncRepositoryNullable(Ref ref) {
-  debugPrint('Sync not configured, running direct API + local cache mode');
-  return null;
-}
-
 /// Home screen state notifier backed by a persistent, user-scoped outbox and
 /// single-source-of-truth summary computation.
 @riverpod
@@ -223,7 +215,6 @@ class HomeNotifier extends _$HomeNotifier {
   static const Duration _recentClockWindow = Duration(seconds: 60);
   static const Duration defaultAttemptTimeout = Duration(seconds: 3);
 
-  StatsSyncRepository? _statsSyncRepository;
   String? _activeUserId;
   int _buildGeneration = 0;
   bool _isDraining = false;
@@ -412,7 +403,6 @@ class HomeNotifier extends _$HomeNotifier {
     // already listens to userStatsProvider for goal/streak/level updates.
     // Watching userStatsRefreshProvider caused resume to rebuild HomeNotifier
     // right after refresh() and double-fetch every endpoint.
-    _statsSyncRepository = ref.read(statsSyncRepositoryNullableProvider);
 
     // 1. Load this user's persistent outbox (never touches any other user's).
     final outboxStore = ref.read(intakeOutboxStoreProvider);
@@ -470,7 +460,6 @@ class HomeNotifier extends _$HomeNotifier {
 
       _setupProviderListeners(buildGen, userId);
       _setupConnectivityListener(buildGen, userId);
-      _triggerBackgroundSync();
 
       Future.microtask(() async {
         if (_isStale(buildGen, userId)) return;
@@ -495,7 +484,6 @@ class HomeNotifier extends _$HomeNotifier {
 
     _setupProviderListeners(buildGen, userId);
     _setupConnectivityListener(buildGen, userId);
-    _triggerBackgroundSync();
 
     if (_outboxItems.any((item) => item.status == OutboxItemStatus.pending)) {
       Future.microtask(() {
@@ -1076,7 +1064,6 @@ class HomeNotifier extends _$HomeNotifier {
           xpEarned: result.intakeLog.xpEarned,
         ),
       );
-      _triggerEnhancedSync();
       return _SendStepResult.confirmed;
     } catch (e) {
       final statusCode = _extractStatusCode(e);
@@ -1324,34 +1311,6 @@ class HomeNotifier extends _$HomeNotifier {
       error,
       fallback: 'Không thể lưu lần uống này. Bạn có thể xoá mục này.',
     );
-  }
-
-  void _triggerBackgroundSync() {
-    if (_statsSyncRepository != null) {
-      Future.microtask(() async {
-        try {
-          await _statsSyncRepository!.syncIntakeLogs(
-            since: _now().subtract(const Duration(hours: 24)),
-          );
-        } catch (e) {
-          debugPrint('HomeProvider: Background sync failed: $e');
-        }
-      });
-    }
-  }
-
-  void _triggerEnhancedSync() {
-    if (_statsSyncRepository != null) {
-      Future.microtask(() async {
-        try {
-          await _statsSyncRepository!.syncDailySummaries(
-            since: _now().subtract(const Duration(hours: 6)),
-          );
-        } catch (e) {
-          debugPrint('HomeProvider: Enhanced sync failed: $e');
-        }
-      });
-    }
   }
 
   void _setupProviderListeners(int buildGen, String userId) {
